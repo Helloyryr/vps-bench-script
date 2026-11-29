@@ -946,7 +946,7 @@ print_speedtest_fast() {
 
 print_intro() {
     printf " Superbench.sh -- Modernized Edition v%s\n" "$VERSION" | tee -a "$LOG_FILE"
-    printf " Thanks  : Special thanks to ${SKYBLUE}Oldking${PLAIN} (oldking.net) & ${SKYBLUE}Teddysun${PLAIN} (teddysun.com)\n" | tee -a "$LOG_FILE"
+    printf " Thanks  : Special thanks to ${SKYBLUE}Oldking${PLAIN} (oldking.net)\n" | tee -a "$LOG_FILE"
     printf " Mode    : ${GREEN}%s${PLAIN}    WorkDir : ${SKYBLUE}%s${PLAIN}\n" "${MODE_NAME:-Standard}" "$WORK_DIR" | tee -a "$LOG_FILE"
 }
 
