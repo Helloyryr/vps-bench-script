@@ -73,11 +73,6 @@ chmod +x superbench.sh storage-audit.sh
 ```
 
 
-
-
-```
-
-
 #### 4. 一键运行与常见示例
 
 > 提示：推荐使用 `bash <(curl -sL ...)` 而非 `curl ... | bash`，前者可保留标准输入为交互终端（支持 Turnstile 交互解锁提示）。
