@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# Storage Audit v3.0.2 -- Deep, Anti-Cheat & Unfiltered Storage VPS Benchmark
+# Storage Audit v3.0.3 -- Deep, Anti-Cheat & Unfiltered Storage VPS Benchmark
 # Part of vps-bench-script (https://github.com/Helloyryr/vps-bench-script)
 # Usage: bash storage-audit.sh [options] [write_gb]
 
 export LC_ALL=C
+export PATH="$PATH:/usr/local/sbin:/usr/sbin:/sbin"
 
-VERSION="3.0.2"
+VERSION="3.0.3"
 TEST_GB=10
 SMALL_FILES=2000
 FAST_MODE=0
@@ -22,7 +23,7 @@ USE_COLOR=1
 # ==============================================================================
 show_help() {
   cat <<'EOF'
-Storage Audit v3.0.2 - Deep & Anti-Cheat Storage VPS Benchmark
+Storage Audit v3.0.3 - Deep & Anti-Cheat Storage VPS Benchmark
 
 Usage:
   bash storage-audit.sh [OPTIONS] [write_gb]
@@ -234,13 +235,13 @@ pick_base_dir() {
 
   local candidates=() c
   case "$PWD" in
-    /|/bin*|/boot*|/dev*|/etc*|/lib*|/proc*|/run*|/sbin*|/sys*|/tmp|/usr*|/var) ;;
+    /|/bin*|/boot*|/dev*|/etc*|/lib*|/proc*|/run*|/sbin*|/sys*|/tmp|/tmp/*|/usr*|/var) ;;
     *) candidates+=("$PWD") ;;
   esac
   candidates+=("/var/tmp" "/root")
   [ -n "${HOME:-}" ] && candidates+=("$HOME")
 
-  # Tier 1: real block/network filesystems (exclude overlay & tmpfs)
+  # Tier 1: real block/network filesystems (exclude overlay & tmpfs, incl. Debian 13 /tmp tmpfs)
   for c in "${candidates[@]}"; do
     [ -n "$c" ] || continue
     if is_preferred_fs_dir "$c" 1; then
@@ -401,18 +402,21 @@ ensure_tools() {
 
   status_msg "$(tr_msg "Installing dependencies: ${need[*]}..." "正在安装依赖: ${need[*]}...")"
   if command -v apt-get >/dev/null 2>&1; then
-    run_with_timeout 60 env DEBIAN_FRONTEND=noninteractive "${sudo_cmd[@]}" apt-get update -qq >/dev/null 2>&1 || true
-    run_with_timeout 90 env DEBIAN_FRONTEND=noninteractive "${sudo_cmd[@]}" apt-get install -y -qq "${need[@]}" >/dev/null 2>&1 || true
+    # Put env AFTER sudo (survives env_reset); suspend Ubuntu 22.04/24.04/26.04 needrestart; wait on dpkg lock
+    run_with_timeout 60 "${sudo_cmd[@]}" env DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 NEEDRESTART_MODE=l \
+      apt-get -o DPkg::Lock::Timeout=30 update -qq >/dev/null 2>&1 || true
+    run_with_timeout 120 "${sudo_cmd[@]}" env DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 NEEDRESTART_MODE=l \
+      apt-get -o DPkg::Lock::Timeout=30 install -y -qq --no-install-recommends "${need[@]}" >/dev/null 2>&1 || true
   elif command -v dnf >/dev/null 2>&1; then
-    run_with_timeout 90 "${sudo_cmd[@]}" dnf install -y -q "${need[@]}" >/dev/null 2>&1 || true
+    run_with_timeout 120 "${sudo_cmd[@]}" dnf install -y -q "${need[@]}" >/dev/null 2>&1 || true
   elif command -v yum >/dev/null 2>&1; then
-    run_with_timeout 90 "${sudo_cmd[@]}" yum install -y -q "${need[@]}" >/dev/null 2>&1 || true
+    run_with_timeout 120 "${sudo_cmd[@]}" yum install -y -q "${need[@]}" >/dev/null 2>&1 || true
   elif command -v apk >/dev/null 2>&1; then
     run_with_timeout 60 "${sudo_cmd[@]}" apk add --no-cache -q "${need[@]}" >/dev/null 2>&1 || true
   elif command -v pacman >/dev/null 2>&1; then
-    run_with_timeout 90 "${sudo_cmd[@]}" pacman -Sy --noconfirm --needed "${need[@]}" >/dev/null 2>&1 || true
+    run_with_timeout 120 "${sudo_cmd[@]}" pacman -Sy --noconfirm --needed "${need[@]}" >/dev/null 2>&1 || true
   elif command -v zypper >/dev/null 2>&1; then
-    run_with_timeout 90 "${sudo_cmd[@]}" zypper --non-interactive install -y "${need[@]}" >/dev/null 2>&1 || true
+    run_with_timeout 120 "${sudo_cmd[@]}" zypper --non-interactive install -y "${need[@]}" >/dev/null 2>&1 || true
   fi
   status_clear
 }
@@ -585,9 +589,10 @@ detect_cpu_info() {
   if command -v lscpu >/dev/null 2>&1; then
     local lscpu_out
     lscpu_out=$(lscpu 2>/dev/null)
-    CPU_MODEL=$(printf "%s\n" "$lscpu_out" | awk -F: '/^Model name:/ {gsub(/^[ \t]+|[ \t]+$/, "", $2); print $2; exit}')
+    # Match indented fields introduced in util-linux >= 2.37 (Ubuntu 22.04+/Debian 12+)
+    CPU_MODEL=$(printf "%s\n" "$lscpu_out" | awk -F: '/^[ \t]*Model name:/ {gsub(/^[ \t]+|[ \t]+$/, "", $2); print $2; exit}')
     [ "$CPU_MODEL" = "-" ] && CPU_MODEL=""
-    CPU_MHZ=$(printf "%s\n" "$lscpu_out" | awk -F: '/^CPU (max )?MHz:/ {gsub(/^[ \t]+/, "", $2); printf "%.0f", $2; exit}')
+    CPU_MHZ=$(printf "%s\n" "$lscpu_out" | awk -F: '/^[ \t]*CPU (max )?MHz:/ {gsub(/^[ \t]+/, "", $2); printf "%.0f", $2; exit}')
   fi
 
   if [ -z "$CPU_MODEL" ] && [ -r /proc/cpuinfo ]; then
@@ -719,7 +724,7 @@ detect_cgroup_caps() {
   fi
 }
 
-# Deep block device resolver (handles partitions, NVMe, LVM, LUKS, dm-crypt, MDRAID)
+# Deep block device resolver (partitions, NVMe, Btrfs subvols, LVM, LUKS, MDRAID)
 DISK_BASE=""
 DISK_ROTA="-1"
 DISK_SCHED="none"
@@ -740,7 +745,7 @@ strip_part_name() {
 }
 
 detect_disk_info() {
-  local src="$1" ft="$2" real_src="" base="" depth=0 slave=""
+  local src="${1%%\[*}" ft="$2" real_src="" base="" depth=0 slave=""
   DISK_BASE=""; DISK_ROTA="-1"; DISK_SCHED="none"; DISK_DISCARD="N/A"; DISK_QUEUE_STR="N/A"
 
   if [ "$ft" = "zfs" ] && [[ "$src" != /dev/* ]]; then
@@ -773,8 +778,9 @@ detect_disk_info() {
   if [ -n "$base" ] && [ -r "/sys/block/$base/queue/rotational" ]; then
     DISK_BASE="$base"
     DISK_ROTA=$(cat "/sys/block/$base/queue/rotational" 2>/dev/null)
+    # Use substr instead of bracket-class gsub for 100% mawk/gawk/BusyBox compatibility
     DISK_SCHED=$(awk '{
-      for (i=1; i<=NF; i++) if ($i ~ /^\[.*\]$/) { gsub(/[\[\]]/, "", $i); print $i; exit }
+      for (i=1; i<=NF; i++) if ($i ~ /^\[.*\]$/) { print substr($i, 2, length($i) - 2); exit }
       print $1; exit
     }' "/sys/block/$base/queue/scheduler" 2>/dev/null)
     [ -z "$DISK_SCHED" ] && DISK_SCHED="none"
@@ -1502,7 +1508,8 @@ run_audit() {
 
       if dd if=/dev/zero of="$UP_TMP_FILE" bs=1000000 count="$UP_MB" >/dev/null 2>&1 && [ -s "$UP_TMP_FILE" ]; then
         local CF_UP UP_CODE UP_PRE UP_TOT UP_SPD UP_SIZE
-        CF_UP=$(curl "$IP_OPT" -s -L --max-time 45 -A "$CF_UA" -H "Referer: $CF_REF" -o /dev/null \
+        # Disable Expect: 100-continue to avoid 1s stall on older curl (Debian 11 / Ubuntu 22.04)
+        CF_UP=$(curl "$IP_OPT" -s -L --max-time 45 -A "$CF_UA" -H "Referer: $CF_REF" -H "Expect:" -o /dev/null \
           -X POST --data-binary "@$UP_TMP_FILE" \
           -w "%{http_code}|%{time_pretransfer}|%{time_total}|%{speed_upload}|%{size_upload}" \
           "https://speed.cloudflare.com/__up" 2>/dev/null)
