@@ -72,6 +72,51 @@ chmod +x superbench.sh storage-audit.sh
 ./storage-audit.sh --zh -f
 ```
 
+
+
+
+```
+
+
+#### 4. 一键运行与常见示例
+
+> 提示：推荐使用 `bash <(curl -sL ...)` 而非 `curl ... | bash`，前者可保留标准输入为交互终端（支持 Turnstile 交互解锁提示）。
+
+```bash
+# 1. 标准双栈诊断（自动探测 IPv4 / IPv6，本机直连免费源 + Edge Worker 聚合威胁库）
+bash <(curl -sL https://raw.githubusercontent.com/Helloyryr/vps-bench-script/main/ip.sh)
+
+# 2. 仅测 IPv4 + 截图隐私脱敏（隐藏 IP 末两段，如 198.51.*.*）
+bash <(curl -sL https://raw.githubusercontent.com/Helloyryr/vps-bench-script/main/ip.sh) -4 -p
+
+# 3. 英文报告 + 主动开启 Turnstile 深度信誉缓存解锁引导
+bash <(curl -sL https://raw.githubusercontent.com/Helloyryr/vps-bench-script/main/ip.sh) -l en --unlock
+
+# 4. 纯本机直连离线模式（不请求任何 Worker 接口，零配额消耗）
+bash ip.sh --no-worker
+
+# 5. 非交互 / CI 管道输出结构化 JSON（可直接接入监控或 jq 处理）
+bash ip.sh -4 -j -y | jq .
+```
+
+##### 4.1. 完整参数速查
+
+| 参数 | 说明 |
+| :--- | :--- |
+| `-4`, `--v4` / `-6`, `--v6` | 指定仅测试 IPv4 或 IPv6；不传时自动探测双栈 |
+| `-j`, `--json` | 输出结构化 JSON 报告到 `stdout`（无彩色转义码，静默交互） |
+| `-l <zh\|en>`, `--lang` | 中英双语切换（默认 `zh`，支持环境变量 `VPS_CRAFT_LANG`） |
+| `-p`, `--privacy` | 脱敏输出 IP（IPv4 隐藏末两段，IPv6 隐藏后六段）及含 IP 的 PTR |
+| `--unlock` | 当 Worker 返回 `unlockRequired: true` 时进入交互式浏览器验证解锁流程 |
+| `-y`, `--yes` | 非交互/CI 模式，跳过解锁确认并直接优雅降级输出已有数据 |
+| `--no-worker` | 纯本机直连模式，完全跳过 `edge.vps-craft.com` |
+| `--token <TOKEN>` | 传入可选授权 Bearer Token（优先级高于 `VPS_CRAFT_TOKEN`） |
+| `--edge-url <URL>` | 覆盖 Worker 基础域名（默认 `https://edge.vps-craft.com`，同 `VPS_CRAFT_EDGE_URL`） |
+| `-t <SEC>`, `--timeout` | 单次 HTTP 请求超时秒数（2–30 秒，默认 8 秒） |
+| `--no-color` | 关闭终端配色（同样自动遵循 `NO_COLOR` 环境变量） |
+
+
+
 ---
 
 ## 核心特性
