@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Storage Audit v3.0.0 -- Deep, Anti-Cheat & Unfiltered Storage VPS Benchmark
+# Storage Audit v3.0.1 -- Deep, Anti-Cheat & Unfiltered Storage VPS Benchmark
 # Part of vps-bench-script (https://github.com/Helloyryr/vps-bench-script)
 # Usage: bash storage-audit.sh [options] [write_gb]
 
 export LC_ALL=C
 
-VERSION="3.0.0"
+VERSION="3.0.1"
 TEST_GB=10
 SMALL_FILES=2000
 FAST_MODE=0
@@ -22,7 +22,7 @@ USE_COLOR=1
 # ==============================================================================
 show_help() {
   cat <<'EOF'
-Storage Audit v3.0.0 - Deep & Anti-Cheat Storage VPS Benchmark
+Storage Audit v3.0.1 - Deep & Anti-Cheat Storage VPS Benchmark
 
 Usage:
   bash storage-audit.sh [OPTIONS] [write_gb]
@@ -115,7 +115,7 @@ tr_msg() {
 }
 
 hr() {
-  printf "%s----------------------------------------------------------------------------%s\n" "$DIM" "$NC"
+  printf "%s----------------------------------------------------------------------%s\n" "$DIM" "$NC"
 }
 
 status_msg() {
@@ -159,7 +159,7 @@ print_seq_row() {
         k2 pad(c2, 14) nc,
         k3 pad(c3, 9) nc,
         k4 pad(c4, 9) nc,
-        pad(c5, 16);
+        pad(c5, 14);
     }'
 }
 
@@ -334,26 +334,19 @@ IS_RAM_FS=0
 is_ram_fs "$WORK_FSTYPE" && IS_RAM_FS=1
 
 # ==============================================================================
-# Helpers: Time, CPU Stat, Package Installation, FIO Probe & Terse v3 Parser
+# Helpers: Time (uutils-Safe), CPU Stat, Pkg Install, FIO Probe & Terse Parser
 # ==============================================================================
 now_ms() {
-  if [ -r /proc/uptime ]; then
-    # Monotonic kernel uptime (immune to NTP wall-clock jumps, 10ms resolution)
-    local t_date
-    t_date=$(date +%s%3N 2>/dev/null)
-    if [[ "$t_date" =~ ^[0-9]+$ ]]; then
-      printf "%s" "$t_date"
-    else
-      awk '{printf "%.0f", $1 * 1000}' /proc/uptime
-    fi
+  # Prefer Bash 5+ built-in $EPOCHREALTIME (0 forks, immune to Ubuntu 26.04 uutils date %3N bugs)
+  if [ -n "${EPOCHREALTIME:-}" ]; then
+    local er="$EPOCHREALTIME" s us
+    s="${er%.*}"
+    us="${er#*.}000"
+    printf "%s" "$(( s * 1000 + 10#${us:0:3} ))"
+  elif [ -r /proc/uptime ]; then
+    awk '{printf "%.0f", $1 * 1000}' /proc/uptime
   else
-    local t
-    t=$(date +%s%3N 2>/dev/null)
-    if [[ "$t" =~ ^[0-9]+$ ]]; then
-      printf "%s" "$t"
-    else
-      printf "%s" "$(( $(date +%s) * 1000 ))"
-    fi
+    printf "%s" "$(( $(date +%s) * 1000 ))"
   fi
 }
 
@@ -490,7 +483,7 @@ parse_fio_terse() {
     }
     function get_p99(start, end,   k, p) {
       for (k = start; k <= end; k++) {
-        if ($k ~ /^99\.00%=/) {
+        if ($k ~ /^99\.0+%=/) {
           split($k, p, "=");
           return p[2] + 0;
         }
@@ -760,14 +753,14 @@ detect_disk_info() {
     real_src="$src"
   fi
 
+  # -r (raw) strips ASCII tree prefixes like `└─` / `|-`
   if command -v lsblk >/dev/null 2>&1 && [ -b "$real_src" ]; then
-    base=$(lsblk -s -no NAME,TYPE "$real_src" 2>/dev/null | awk '$2=="disk" {print $1; exit}')
+    base=$(lsblk -srno NAME,TYPE "$real_src" 2>/dev/null | awk '$2=="disk" {print $1; exit}')
   fi
 
-  if [ -z "$base" ]; then
+  if [ -z "$base" ] || [ ! -d "/sys/block/$base" ]; then
     base=$(printf "%s" "$real_src" | awk '{gsub("^/dev/", ""); print}')
     base=$(strip_part_name "$base")
-    # Walk dm-*/md* slaves down to underlying disk
     while [ "$depth" -lt 6 ] && [ -d "/sys/block/$base/slaves" ]; do
       slave=$(ls "/sys/block/$base/slaves" 2>/dev/null | head -n1)
       [ -n "$slave" ] || break
@@ -876,7 +869,6 @@ run_audit() {
   AVAIL_MIB=${AVAIL_MIB:-0}
   MAX_SAFE_GB=$(( (AVAIL_MIB - 2048) / 1024 ))
 
-  # Metrics carried forward to Storage Verdict Engine
   local PREFILLED_FILE=""
   local SEQ_TL_AVG="-1"
   local CLIFF_STATE="none"
@@ -947,7 +939,6 @@ run_audit() {
           printf " %02d GiB    %sFailed (Write Error / Disk Full)%s\n" "$i" "$RED" "$NC"
           break
         fi
-        # Prefer fio's monotonic runtime (includes end_fsync); fallback to wall ms
         if [ "${f_wrt:-0}" -gt 0 ]; then
           dms="$f_wrt"
         else
@@ -986,7 +977,6 @@ run_audit() {
       W_AVG=$(awk -v n="$written_chunks" -v s="$SUM_MS" 'BEGIN { printf "%.1f", (n * 1024000.0) / s }')
 
       if [ "$written_chunks" -ge 4 ]; then
-        # True steady-state tail = last 35% of chunks (min 2), immune to large-cache dilution
         local f2_ms=$(( CHUNK_MS[1] + CHUNK_MS[2] ))
         local tail_cnt=$(( (written_chunks * 35 + 99) / 100 ))
         [ "$tail_cnt" -lt 2 ] && tail_cnt=2
@@ -1020,7 +1010,6 @@ run_audit() {
       fi
       kv "$(tr_msg "Peak Host Load" "高压并发负载")" "Peak IOwait: ${YELLOW}${PK_W}%${NC}  |  Peak CPU Steal: ${GREEN}${PK_S}%${NC}" ""
 
-      # Uncached Sequential Read on oldest chunks (1..min(N,4))
       if [ "$write_ok" -eq 1 ]; then
         local R_CNT=$written_chunks R_TAG
         [ "$R_CNT" -gt 4 ] && R_CNT=4
@@ -1069,8 +1058,7 @@ run_audit() {
       fi
     fi
 
-    # Smart Cold-File Reuse: retain 1 untouched, pre-filled random 1 GiB chunk for FIO Matrix
-    # Prefer chunk_5 (never read during Seq Read AND evicted by chunk_6..N writes!)
+    # Retain 1 cold, untouched pre-filled random 1 GiB chunk for FIO Matrix (anti-unwritten-extent)
     if [ "$USE_FIO_SEQ" -eq 1 ] && [ "$write_ok" -eq 1 ] && [ "$written_chunks" -ge 1 ]; then
       local keep_idx=1
       [ "$written_chunks" -ge 5 ] && keep_idx=5
@@ -1097,7 +1085,6 @@ run_audit() {
     local t_sf1 t_sf2 t_rm1 t_rm2 sf_ok=1
     t_sf1=$(now_ms)
     if ! awk -v n="$SMALL_FILES" -v dir="$SM_DIR" 'BEGIN {
-      # Varied ASCII payload to prevent trivial RLE/zero compression
       s = "";
       chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
       for (k = 1; k <= 64; k++) {
@@ -1131,7 +1118,6 @@ run_audit() {
     kv "$(tr_msg "4K Small Files" "4K小文件测试")" "$(tr_msg "Skipped (Low free inodes: ${FREE_INODES})" "已跳过 (剩余 Inode 不足: ${FREE_INODES})")" "$YELLOW"
   fi
 
-  # Diagnostics metrics from FIO 4K QD1 & QD32
   local FIO_RAN=0
   local R4_IO_N="-1" W4_IO_N="-1" R4_LT_N="-1" W4_LT_N="-1" R4_P99_N="-1" W4_P99_N="-1"
   local R4Q_IO_N="-1" W4Q_IO_N="-1"
@@ -1175,9 +1161,8 @@ run_audit() {
         FIO_MODE_TAG="Buffered/${FIO_ENG}"
       fi
 
-      # Async engines use true iodepth; sync psync uses multi-job concurrency
       local MIX_LABEL="256K Mix(QD4)" MIX_CONC=("--iodepth=4" "--numjobs=1")
-      local Q32_LABEL="4K Rand (QD32)" Q32_CONC=("--iodepth=32" "--numjobs=1")
+      local Q32_LABEL="4K Rand(QD32)" Q32_CONC=("--iodepth=32" "--numjobs=1")
       if [ "$FIO_ENG" = "psync" ]; then
         MIX_LABEL="256K Mix (4T)"  MIX_CONC=("--iodepth=1" "--numjobs=4")
         Q32_LABEL="4K Rand (8T)"   Q32_CONC=("--iodepth=1" "--numjobs=8")
@@ -1223,16 +1208,17 @@ run_audit() {
 
       FIO_RAN=1
       echo ""
-      printf " %-14s %-11s %-11s %-12s %-11s %-11s\n" \
-        "FIO (${FIO_DIR_SHORT})" "Read" "Write" "IOPS(R/W)" "Avg(R/W)" "p99(R/W)"
-      printf " %-14s %s%-11s%s %s%-11s%s %-12s %s%-11s%s %s%-11s%s\n" \
-        "1M Seq (QD1)" "$CYAN" "${R1_BW:--}" "$NC" "$GREEN" "${W1_BW:--}" "$NC" "${R1_IO:--}/${W1_IO:--}" "$YELLOW" "${R1_LT:--}/${W1_LT:--}ms" "$NC" "$DIM" "${R1_P99:--}/${W1_P99:--}ms" "$NC"
-      printf " %-14s %s%-11s%s %s%-11s%s %-12s %s%-11s%s %s%-11s%s\n" \
-        "$MIX_LABEL" "$CYAN" "${RM_BW:--}" "$NC" "$GREEN" "${WM_BW:--}" "$NC" "${RM_IO:--}/${WM_IO:--}" "$YELLOW" "${RM_LT:--}/${WM_LT:--}ms" "$NC" "$DIM" "${RM_P99:--}/${WM_P99:--}ms" "$NC"
-      printf " %-14s %s%-11s%s %s%-11s%s %-12s %s%-11s%s %s%-11s%s\n" \
-        "4K Rand (QD1)" "$CYAN" "${R4_BW:--}" "$NC" "$GREEN" "${W4_BW:--}" "$NC" "${R4_IO:--}/${W4_IO:--}" "$YELLOW" "${R4_LT:--}/${W4_LT:--}ms" "$NC" "$DIM" "${R4_P99:--}/${W4_P99:--}ms" "$NC"
-      printf " %-14s %s%-11s%s %s%-11s%s %-12s %s%-11s%s %s%-11s%s\n" \
-        "$Q32_LABEL" "$CYAN" "${R4Q_BW:--}" "$NC" "$GREEN" "${W4Q_BW:--}" "$NC" "${R4Q_IO:--}/${W4Q_IO:--}" "$YELLOW" "${R4Q_LT:--}/${W4Q_LT:--}ms" "$NC" "$DIM" "${R4Q_P99:--}/${W4Q_P99:--}ms" "$NC"
+      # Strict 70-column layout (zero line wrapping even in split-pane terminals)
+      printf " %-13s %-10s %-10s %-11s %-10s %-10s\n" \
+        "FIO(${FIO_DIR_SHORT})" "Read" "Write" "IOPS(R/W)" "Avg(ms)" "p99(ms)"
+      printf " %-13s %s%-10s%s %s%-10s%s %-11s %s%-10s%s %s%-10s%s\n" \
+        "1M Seq (QD1)" "$CYAN" "${R1_BW:--}" "$NC" "$GREEN" "${W1_BW:--}" "$NC" "${R1_IO:--}/${W1_IO:--}" "$YELLOW" "${R1_LT:--}/${W1_LT:--}" "$NC" "$DIM" "${R1_P99:--}/${W1_P99:--}" "$NC"
+      printf " %-13s %s%-10s%s %s%-10s%s %-11s %s%-10s%s %s%-10s%s\n" \
+        "$MIX_LABEL" "$CYAN" "${RM_BW:--}" "$NC" "$GREEN" "${WM_BW:--}" "$NC" "${RM_IO:--}/${WM_IO:--}" "$YELLOW" "${RM_LT:--}/${WM_LT:--}" "$NC" "$DIM" "${RM_P99:--}/${WM_P99:--}" "$NC"
+      printf " %-13s %s%-10s%s %s%-10s%s %-11s %s%-10s%s %s%-10s%s\n" \
+        "4K Rand (QD1)" "$CYAN" "${R4_BW:--}" "$NC" "$GREEN" "${W4_BW:--}" "$NC" "${R4_IO:--}/${W4_IO:--}" "$YELLOW" "${R4_LT:--}/${W4_LT:--}" "$NC" "$DIM" "${R4_P99:--}/${W4_P99:--}" "$NC"
+      printf " %-13s %s%-10s%s %s%-10s%s %-11s %s%-10s%s %s%-10s%s\n" \
+        "$Q32_LABEL" "$CYAN" "${R4Q_BW:--}" "$NC" "$GREEN" "${W4Q_BW:--}" "$NC" "${R4Q_IO:--}/${W4Q_IO:--}" "$YELLOW" "${R4Q_LT:--}/${W4Q_LT:--}" "$NC" "$DIM" "${R4Q_P99:--}/${W4Q_P99:--}" "$NC"
     else
       rm -f "$PREFILLED_FILE" 2>/dev/null || true
       kv "FIO Benchmark" "$(tr_msg "Skipped (Free space < 600 MiB or prep error)" "已跳过 (剩余空间不足 600 MiB 或预热失败)")" "$YELLOW"
@@ -1258,9 +1244,12 @@ run_audit() {
       -v pkw="$PK_W" -v pks="$PK_S" \
       -v zh="$( [ "$LANG_MODE" = "zh" ] && echo 1 || echo 0 )" '
       function fmt_io(v) {
-        if (v >= 10000) return sprintf("%.1fk", v/1000.0);
-        if (v >= 1000)  return sprintf("%.2fk", v/1000.0);
+        if (v >= 10000) return sprintf("%.1fk", v / 1000.0);
+        if (v >= 1000)  return sprintf("%.2fk", v / 1000.0);
         return sprintf("%.0f", v);
+      }
+      function add_flag(cur, item) {
+        return (cur == "") ? item : (cur ", " item);
       }
       BEGIN {
         t4 = ((r_io > 0) ? r_io : 0) + ((w_io > 0) ? w_io : 0);
@@ -1273,85 +1262,99 @@ run_audit() {
 
         if (ram == 1) {
           vc = "RED";
-          vt = zh ? "内存盘 (tmpfs/ramfs - 非物理磁盘)" : "RAM-Backed Filesystem (tmpfs/ramfs - NOT physical disk)";
+          if (zh) vt = "内存盘 (tmpfs/ramfs - 非物理磁盘)";
+          else    vt = "RAM-Backed Filesystem (tmpfs/ramfs - NOT physical disk)";
         } else if (fdir == 0) {
           vc = "YELLOW";
-          vt = zh ? "Buffered 模式 (无法绕过页缓存，介质推断受限)" : "Buffered Mode (O_DIRECT unavailable; media inference limited)";
+          if (zh) vt = "Buffered 模式 (无法绕过页缓存，介质推断受限)";
+          else    vt = "Buffered Mode (O_DIRECT unavailable; media inference limited)";
         } else if (r_lt < 0 || t4 <= 0) {
           vc = "YELLOW";
-          vt = zh ? "4K 测试数据缺失，无法完成介质指纹鉴定" : "Insufficient 4K telemetry for media fingerprinting";
+          if (zh) vt = "4K 测试数据缺失，无法完成介质指纹鉴定";
+          else    vt = "Insufficient 4K telemetry for media fingerprinting";
         } else if (rota == 1 && r_lt < 1.0 && t4 > 1000) {
-          # KVM VirtIO-blk rotational=1 override (with cache-cliff guard!)
           if (cliff == "cliff" && tl > 0 && tl < 220) {
             vc = "YELLOW";
-            vt = zh ? sprintf("大缓存机械盘 / 分层缓存 (rotational=1; 4K快但写入悬崖跌至 %.0f MiB/s)", tl)
-                    : sprintf("SSD/RAM-Cached HDD (rotational=1; fast 4K but write cliff -> %.0f MiB/s)", tl);
+            if (zh) vt = sprintf("大缓存机械盘 / 分层缓存 (rotational=1; 4K快但写入悬崖跌至 %.0f MiB/s)", tl);
+            else    vt = sprintf("SSD/RAM-Cached HDD (rotational=1; fast 4K but write cliff -> %.0f MiB/s)", tl);
           } else if (r_lt < 0.25 && (tq >= 20000 || tl >= 600)) {
             vc = "GREEN";
-            vt = zh ? sprintf("NVMe / 高速 SSD [Virt-Spoofed] (sysfs报rotational=1，实测4K %sms/%s IOPS已修正)", rls, t4s)
-                    : sprintf("NVMe / Fast SSD (Virt-Spoofed: rotational=1 overridden by 4K %sms / %s IOPS)", rls, t4s);
+            if (zh) vt = sprintf("NVMe / 高速 SSD [Virt-Spoofed] (rotational=1，实测4K %sms/%s IOPS已修正)", rls, t4s);
+            else    vt = sprintf("NVMe / Fast SSD (Virt-Spoofed: rotational=1 -> 4K %sms / %s IOPS)", rls, t4s);
           } else {
             vc = "GREEN";
-            vt = zh ? sprintf("SSD [Virt-Spoofed] (sysfs报rotational=1，实测4K %sms/%s IOPS已修正)", rls, t4s)
-                    : sprintf("SSD (Virt-Spoofed: rotational=1 overridden by 4K %sms / %s IOPS)", rls, t4s);
+            if (zh) vt = sprintf("SSD [Virt-Spoofed] (rotational=1，实测4K %sms/%s IOPS已修正)", rls, t4s);
+            else    vt = sprintf("SSD (Virt-Spoofed: rotational=1 -> 4K %sms / %s IOPS)", rls, t4s);
           }
         } else if (rota == 1 && r_lt >= 3.0 && w_lt >= 0 && w_lt < 0.8) {
           vc = "YELLOW";
-          vt = zh ? sprintf("写回缓存 HDD (真实寻道读 %sms vs 写缓存 %sms)", rls, wls)
-                  : sprintf("Write-Back Cached HDD (Read seek %sms vs Write cache %sms)", rls, wls);
+          if (zh) vt = sprintf("写回缓存 HDD (真实寻道读 %sms vs 写缓存 %sms)", rls, wls);
+          else    vt = sprintf("Write-Back Cached HDD (Read seek %sms vs Write cache %sms)", rls, wls);
         } else if (rota == 0 && r_lt >= 5.0 && t4 < 300) {
           vc = "RED";
-          vt = zh ? sprintf("HDD 或严重限速存储 [反向异常] (sysfs报SSD，但实测4K %sms/%s IOPS)", rls, t4s)
-                  : sprintf("HDD / Severely Throttled SAN (Mismatch: rotational=0, but 4K %sms / %s IOPS)", rls, t4s);
+          if (zh) vt = sprintf("HDD 或严重限速存储 [反向异常] (sysfs报SSD，实测4K %sms/%s IOPS)", rls, t4s);
+          else    vt = sprintf("HDD / Throttled SAN (Mismatch: rotational=0, but 4K %sms / %s IOPS)", rls, t4s);
         } else if (r_lt < 1.0 && t4 > 1000) {
           if (cliff == "cliff" && tl > 0 && tl < 220) {
             vc = "YELLOW";
-            vt = zh ? sprintf("TLC/QLC SSD (SLC缓存耗尽) 或缓存分层盘 (稳态 %.0f MiB/s)", tl)
-                    : sprintf("TLC/QLC SSD (SLC Cache Exhausted) or Cached Tier (Tail %.0f MiB/s)", tl);
+            if (zh) vt = sprintf("TLC/QLC SSD (SLC缓存耗尽) 或分层盘 (稳态 %.0f MiB/s)", tl);
+            else    vt = sprintf("TLC/QLC SSD (SLC Cache Exhausted) or Cached Tier (Tail %.0f MiB/s)", tl);
           } else if (r_lt < 0.25 && (tq >= 20000 || tl >= 600)) {
             vc = "GREEN";
-            vt = zh ? sprintf("NVMe SSD (已验真: 4K QD1 %sms | 高并发 %s IOPS)", rls, tqs)
-                    : sprintf("NVMe SSD (Verified: 4K QD1 %sms | High-QD %s IOPS)", rls, tqs);
+            if (zh) vt = sprintf("NVMe SSD (已验真: 4K QD1 %sms | 高并发 %s IOPS)", rls, tqs);
+            else    vt = sprintf("NVMe SSD (Verified: 4K QD1 %sms | High-QD %s IOPS)", rls, tqs);
           } else if (tq > 0 && tq < 6000 && r_lt < 0.8) {
             vc = "CYAN";
-            vt = zh ? sprintf("SSD / 云盘 (存在 QoS IOPS 限速墙 ~%s IOPS)", tqs)
-                    : sprintf("SSD / Cloud Block (QoS IOPS-Capped ~%s IOPS)", tqs);
+            if (zh) vt = sprintf("SSD / 云盘 (存在 QoS IOPS 限速墙 ~%s IOPS)", tqs);
+            else    vt = sprintf("SSD / Cloud Block (QoS IOPS-Capped ~%s IOPS)", tqs);
           } else {
             vc = "GREEN";
-            vt = zh ? sprintf("SSD / 云盘 (已验真: 4K QD1 %sms | 高并发 %s IOPS)", rls, tqs)
-                    : sprintf("SSD / Cloud Block (Verified: 4K QD1 %sms | High-QD %s IOPS)", rls, tqs);
+            if (zh) vt = sprintf("SSD / 云盘 (已验真: 4K QD1 %sms | 高并发 %s IOPS)", rls, tqs);
+            else    vt = sprintf("SSD / Cloud Block (Verified: 4K QD1 %sms | High-QD %s IOPS)", rls, tqs);
           }
         } else if (r_lt >= 3.0 || t4 < 500) {
           vc = "CYAN";
-          vt = zh ? sprintf("HDD / 机械盘阵列 (已确认: 4K读 %sms / %s IOPS)", rls, t4s)
-                  : sprintf("HDD / Spinning Array (Confirmed: 4K Read %sms / %s IOPS)", rls, t4s);
+          if (zh) vt = sprintf("HDD / 机械盘阵列 (已确认: 4K读 %sms / %s IOPS)", rls, t4s);
+          else    vt = sprintf("HDD / Spinning Array (Confirmed: 4K Read %sms / %s IOPS)", rls, t4s);
         } else {
           vc = "CYAN";
-          vt = zh ? sprintf("网络块存储 / Ceph / 共享 SSD (4K读 %sms / %s IOPS)", rls, t4s)
-                  : sprintf("Network Block / Ceph / Shared SSD (4K Read %sms / %s IOPS)", rls, t4s);
+          if (zh) vt = sprintf("网络块存储 / Ceph / 共享 SSD (4K读 %sms / %s IOPS)", rls, t4s);
+          else    vt = sprintf("Network Block / Ceph / Shared SSD (4K Read %sms / %s IOPS)", rls, t4s);
         }
 
-        # Health & contention flags
         flags = ""; fc = "GREEN";
-        if (ram == 1) { flags = flags (flags?", ":"") (zh?"内存盘失真":"RAM-Backed FS"); fc = "RED"; }
-        if (cliff == "cliff") { flags = flags (flags?", ":"") (zh?"写缓存悬崖":"Write Cache Cliff"); fc = "RED"; }
-        else if (cliff == "throttled") { flags = flags (flags?", ":"") (zh?"写入限速/抖动":"Write Throttling/Jitter"); if (fc=="GREEN") fc="YELLOW"; }
+        if (ram == 1) {
+          flags = add_flag(flags, zh ? "内存盘失真" : "RAM-Backed FS");
+          fc = "RED";
+        }
+        if (cliff == "cliff") {
+          flags = add_flag(flags, zh ? "写缓存悬崖" : "Write Cache Cliff");
+          fc = "RED";
+        } else if (cliff == "throttled") {
+          flags = add_flag(flags, zh ? "写入限速/抖动" : "Write Throttling/Jitter");
+          if (fc == "GREEN") fc = "YELLOW";
+        }
 
         mp99 = (r_p99 > w_p99) ? r_p99 : w_p99;
         if (mp99 >= 50.0 || (r_lt > 0 && r_p99 > r_lt * 20 && r_p99 >= 10.0)) {
-          flags = flags (flags?", ":"") sprintf(zh?"高尾延迟(p99=%.1fms)":"Tail Latency Spike(p99=%.1fms)", mp99);
-          if (mp99 >= 50.0) fc = "RED"; else if (fc == "GREEN") fc = "YELLOW";
+          if (zh) flags = add_flag(flags, sprintf("高尾延迟(p99=%.1fms)", mp99));
+          else    flags = add_flag(flags, sprintf("Tail Latency Spike(p99=%.1fms)", mp99));
+          if (mp99 >= 50.0) fc = "RED";
+          else if (fc == "GREEN") fc = "YELLOW";
         }
         if (pks + 0 >= 5.0) {
-          flags = flags (flags?", ":"") sprintf(zh?"CPU超售抢占(Steal %.1f%%)":"High CPU Steal(%.1f%%)", pks+0);
+          if (zh) flags = add_flag(flags, sprintf("CPU超售抢占(Steal %.1f%%)", pks + 0));
+          else    flags = add_flag(flags, sprintf("High CPU Steal(%.1f%%)", pks + 0));
           fc = "RED";
         }
         if (pkw + 0 >= 50.0) {
-          flags = flags (flags?", ":"") sprintf(zh?"高IO阻塞(IOwait %.1f%%)":"Heavy IOwait(%.1f%%)", pkw+0);
+          if (zh) flags = add_flag(flags, sprintf("高IO阻塞(IOwait %.1f%%)", pkw + 0));
+          else    flags = add_flag(flags, sprintf("Heavy IOwait(%.1f%%)", pkw + 0));
           if (fc == "GREEN") fc = "YELLOW";
         }
         if (flags == "") {
-          flags = zh ? "健康 (无缓存悬崖 / 低抢占 / 尾延迟稳定)" : "Clean (No cache cliff, low steal, stable tail latency)";
+          if (zh) flags = "健康 (无缓存悬崖 / 低抢占 / 尾延迟稳定)";
+          else    flags = "Clean (No cache cliff, low steal, stable tail latency)";
         }
         printf "%s|%s|%s|%s\n", vc, vt, fc, flags;
       }'
@@ -1397,7 +1400,6 @@ run_audit() {
       }')
       IFS='|' read -r DL_BYTES MT_BYTES UP_MB <<< "$SZ_LINE"
 
-      # 1-Thread Download (subtract DNS+TCP+TLS handshake via time_starttransfer)
       local CF_1T CF_RAY CF_CODE CF_TTFB CF_TTOT CF_SPD CF_SIZE CF_1T_STR
       CF_1T=$(curl "$IP_OPT" -s -L --max-time 45 -A "$CF_UA" -H "Referer: $CF_REF" -D "$WORKDIR/cf_hdr" -o /dev/null \
         -w "%{http_code}|%{time_starttransfer}|%{time_total}|%{speed_download}|%{size_download}" \
@@ -1429,7 +1431,6 @@ run_audit() {
         fi
       fi
 
-      # 4-Thread Concurrent Download (resilient against single hung stream)
       local t_4d1 t_4d2 d4_ms CF_4T_STR k pid
       BG_PIDS=()
       t_4d1=$(now_ms)
@@ -1456,7 +1457,6 @@ run_audit() {
             printf "Failed (Bytes: %.0f)", sum + 0;
             exit;
           }
-          # If a failed stream hit 45s timeout, bound duration to slowest healthy stream
           eff_t = (cnt == 4) ? wall_s : ((max_t > 0 && max_t < wall_s) ? max_t : wall_s);
           if (eff_t - min_ttfb >= 0.15) eff_t = eff_t - min_ttfb;
           if (eff_t <= 0.05) eff_t = 0.05;
@@ -1464,7 +1464,6 @@ run_audit() {
         }
       ' "$WORKDIR"/cf4_*.out 2>/dev/null)
 
-      # 1-Thread Upload (stage payload in /dev/shm when possible to avoid slow-disk bottleneck)
       local CF_UP_STR="Failed (Payload Gen Error)"
       UP_TMP_FILE="$WORKDIR/up.bin"
       if [ -d /dev/shm ] && [ -w /dev/shm ]; then
