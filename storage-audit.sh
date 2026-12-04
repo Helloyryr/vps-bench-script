@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Storage Audit v3.0.1 -- Deep, Anti-Cheat & Unfiltered Storage VPS Benchmark
+# Storage Audit v3.0.2 -- Deep, Anti-Cheat & Unfiltered Storage VPS Benchmark
 # Part of vps-bench-script (https://github.com/Helloyryr/vps-bench-script)
 # Usage: bash storage-audit.sh [options] [write_gb]
 
 export LC_ALL=C
 
-VERSION="3.0.1"
+VERSION="3.0.2"
 TEST_GB=10
 SMALL_FILES=2000
 FAST_MODE=0
@@ -22,7 +22,7 @@ USE_COLOR=1
 # ==============================================================================
 show_help() {
   cat <<'EOF'
-Storage Audit v3.0.1 - Deep & Anti-Cheat Storage VPS Benchmark
+Storage Audit v3.0.2 - Deep & Anti-Cheat Storage VPS Benchmark
 
 Usage:
   bash storage-audit.sh [OPTIONS] [write_gb]
@@ -470,6 +470,7 @@ parse_fio_terse() {
     function fmt_iops(v) {
       if (v <= 0) return "-";
       if (v >= 1000000) return sprintf("%.2fM", v / 1000000.0);
+      if (v >= 100000)  return sprintf("%.0fk", v / 1000.0);
       if (v >= 10000)   return sprintf("%.1fk", v / 1000.0);
       if (v >= 1000)    return sprintf("%.2fk", v / 1000.0);
       return sprintf("%.0f", v);
@@ -1120,7 +1121,7 @@ run_audit() {
 
   local FIO_RAN=0
   local R4_IO_N="-1" W4_IO_N="-1" R4_LT_N="-1" W4_LT_N="-1" R4_P99_N="-1" W4_P99_N="-1"
-  local R4Q_IO_N="-1" W4Q_IO_N="-1"
+  local R4Q_IO_N="-1" W4Q_IO_N="-1" R4Q_LT_N="-1" W4Q_LT_N="-1" R4Q_P99_N="-1" W4Q_P99_N="-1"
 
   if [ "$HAS_FIO" -eq 1 ] && [ "$FIO_TERSE_OK" -eq 1 ]; then
     AVAIL_MIB=$(df -Pk "$WORKDIR" 2>/dev/null | awk 'NR==2 {printf "%.0f", $4 / 1024}')
@@ -1204,7 +1205,7 @@ run_audit() {
       IFS='|' read -r E_W _ W1_BW _ W1_IO _ W1_LT _ W1_P99 _ _ _ _ _ _ _ _ _ _ <<< "$RAW_W"
       IFS='|' read -r E_M RM_BW WM_BW RM_IO WM_IO RM_LT WM_LT RM_P99 WM_P99 _ _ _ _ _ _ _ _ _ _ <<< "$RAW_M"
       IFS='|' read -r E_4 R4_BW W4_BW R4_IO W4_IO R4_LT W4_LT R4_P99 W4_P99 _ _ R4_IO_N W4_IO_N R4_LT_N W4_LT_N R4_P99_N W4_P99_N _ _ <<< "$RAW_4"
-      IFS='|' read -r E_4Q R4Q_BW W4Q_BW R4Q_IO W4Q_IO R4Q_LT W4Q_LT R4Q_P99 W4Q_P99 _ _ R4Q_IO_N W4Q_IO_N _ _ _ _ _ _ <<< "$RAW_4Q"
+      IFS='|' read -r E_4Q R4Q_BW W4Q_BW R4Q_IO W4Q_IO R4Q_LT W4Q_LT R4Q_P99 W4Q_P99 _ _ R4Q_IO_N W4Q_IO_N R4Q_LT_N W4Q_LT_N R4Q_P99_N W4Q_P99_N _ _ <<< "$RAW_4Q"
 
       FIO_RAN=1
       echo ""
@@ -1240,12 +1241,15 @@ run_audit() {
       -v r_lt="$R4_LT_N" -v w_lt="$W4_LT_N" \
       -v r_p99="$R4_P99_N" -v w_p99="$W4_P99_N" \
       -v q_rio="$R4Q_IO_N" -v q_wio="$W4Q_IO_N" \
+      -v q_rlt="$R4Q_LT_N" -v q_wlt="$W4Q_LT_N" \
+      -v q_rp99="$R4Q_P99_N" -v q_wp99="$W4Q_P99_N" \
       -v tl="$SEQ_TL_AVG" -v cliff="$CLIFF_STATE" \
-      -v pkw="$PK_W" -v pks="$PK_S" \
+      -v idlew="$IDLE_WAIT" -v pkw="$PK_W" -v pks="$PK_S" \
       -v zh="$( [ "$LANG_MODE" = "zh" ] && echo 1 || echo 0 )" '
       function fmt_io(v) {
-        if (v >= 10000) return sprintf("%.1fk", v / 1000.0);
-        if (v >= 1000)  return sprintf("%.2fk", v / 1000.0);
+        if (v >= 100000) return sprintf("%.0fk", v / 1000.0);
+        if (v >= 10000)  return sprintf("%.1fk", v / 1000.0);
+        if (v >= 1000)   return sprintf("%.2fk", v / 1000.0);
         return sprintf("%.0f", v);
       }
       function add_flag(cur, item) {
@@ -1335,23 +1339,42 @@ run_audit() {
           if (fc == "GREEN") fc = "YELLOW";
         }
 
+        # QD1 single-IO tail spike
         mp99 = (r_p99 > w_p99) ? r_p99 : w_p99;
         if (mp99 >= 50.0 || (r_lt > 0 && r_p99 > r_lt * 20 && r_p99 >= 10.0)) {
-          if (zh) flags = add_flag(flags, sprintf("高尾延迟(p99=%.1fms)", mp99));
-          else    flags = add_flag(flags, sprintf("Tail Latency Spike(p99=%.1fms)", mp99));
+          if (zh) flags = add_flag(flags, sprintf("QD1高尾延迟(p99=%.1fms)", mp99));
+          else    flags = add_flag(flags, sprintf("QD1 Tail Spike(p99=%.1fms)", mp99));
           if (mp99 >= 50.0) fc = "RED";
           else if (fc == "GREEN") fc = "YELLOW";
         }
+
+        # QD32 concurrent queue tail spike (10x ratio guard avoids false alarms on HDDs)
+        q_avg = (q_rlt > q_wlt) ? q_rlt : q_wlt;
+        q_p99 = (q_rp99 > q_wp99) ? q_rp99 : q_wp99;
+        if (q_p99 >= 50.0 && q_avg > 0 && q_p99 > q_avg * 10.0) {
+          if (zh) flags = add_flag(flags, sprintf("高并发尾延迟抖动(QD32 p99=%.1fms)", q_p99));
+          else    flags = add_flag(flags, sprintf("High-QD Tail Spike(QD32 p99=%.1fms)", q_p99));
+          if (q_p99 >= 150.0) fc = "RED";
+          else if (fc == "GREEN") fc = "YELLOW";
+        }
+
         if (pks + 0 >= 5.0) {
           if (zh) flags = add_flag(flags, sprintf("CPU超售抢占(Steal %.1f%%)", pks + 0));
           else    flags = add_flag(flags, sprintf("High CPU Steal(%.1f%%)", pks + 0));
           fc = "RED";
         }
-        if (pkw + 0 >= 50.0) {
+
+        # Context-aware IOwait check (avoid false alarm on 1-vCPU fast SSDs)
+        if (idlew + 0 >= 10.0) {
+          if (zh) flags = add_flag(flags, sprintf("空载IO阻塞(Idle IOwait %.1f%%)", idlew + 0));
+          else    flags = add_flag(flags, sprintf("Idle IO Contention(IOwait %.1f%%)", idlew + 0));
+          fc = "RED";
+        } else if (pkw + 0 >= 65.0 && ((tl > 0 && tl < 150) || r_lt >= 3.0)) {
           if (zh) flags = add_flag(flags, sprintf("高IO阻塞(IOwait %.1f%%)", pkw + 0));
           else    flags = add_flag(flags, sprintf("Heavy IOwait(%.1f%%)", pkw + 0));
           if (fc == "GREEN") fc = "YELLOW";
         }
+
         if (flags == "") {
           if (zh) flags = "健康 (无缓存悬崖 / 低抢占 / 尾延迟稳定)";
           else    flags = "Clean (No cache cliff, low steal, stable tail latency)";
@@ -1387,13 +1410,16 @@ run_audit() {
     fi
 
     if [ "$V4_OK" -eq 1 ] || [ "$V6_OK" -eq 1 ]; then
-      local PROBE_OUT PROBE_SPD SZ_LINE DL_BYTES MT_BYTES UP_MB
+      local PROBE_OUT PR_TTFB PR_TOT PR_SPD PR_SZ SZ_LINE DL_BYTES MT_BYTES UP_MB
       PROBE_OUT=$(curl "$IP_OPT" -s -L --max-time 12 -A "$CF_UA" -H "Referer: $CF_REF" -o /dev/null \
-        -w "%{http_code}|%{speed_download}" "https://speed.cloudflare.com/__down?bytes=5000000" 2>/dev/null)
-      PROBE_SPD=$(printf "%s" "$PROBE_OUT" | cut -d'|' -f2)
+        -w "%{http_code}|%{time_starttransfer}|%{time_total}|%{speed_download}|%{size_download}" \
+        "https://speed.cloudflare.com/__down?bytes=5000000" 2>/dev/null)
+      IFS='|' read -r _ PR_TTFB PR_TOT PR_SPD PR_SZ <<< "$PROBE_OUT"
 
-      SZ_LINE=$(awk -v s="${PROBE_SPD:-0}" 'BEGIN {
-        mbps = s * 8.0 / 1e6;
+      SZ_LINE=$(awk -v s="${PR_SPD:-0}" -v t="${PR_TTFB:-0}" -v tot="${PR_TOT:-0}" -v b="${PR_SZ:-0}" 'BEGIN {
+        xfer = tot - t;
+        eff = (b > 0 && xfer >= 0.02) ? (b / xfer) : s;
+        mbps = eff * 8.0 / 1e6;
         if (mbps < 30)       print "15000000|10000000|5";
         else if (mbps < 300) print "50000000|35000000|20";
         else                 print "95000000|75000000|50";
