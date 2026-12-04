@@ -92,6 +92,10 @@ bash ip.sh --no-worker
 
 # 5. 非交互 / CI 管道输出结构化 JSON（可直接接入监控或 jq 处理）
 bash ip.sh -4 -j -y | jq .
+
+# 开启 Turnstile 深度信誉解锁（将点亮 IPregistry / AbuseIPDB / GreyNoise 完整矩阵）
+bash <(curl -sL https://raw.githubusercontent.com/Helloyryr/vps-bench-script/main/ip.sh) -4 --unlock
+
 ```
 
 ##### 4.1. 完整参数速查
