@@ -1,6 +1,3 @@
-全面修复打磨版源码：`ip.sh` (`v1.2.0`)
-
-```bash
 #!/usr/bin/env bash
 # ==============================================================================
 # VPS-Craft IP Infrastructure Quality & Network Diagnostic Tool (ip.sh)
