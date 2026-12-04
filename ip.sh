@@ -1,3 +1,6 @@
+全面修复打磨版源码：`ip.sh` (`v1.2.0`)
+
+```bash
 #!/usr/bin/env bash
 # ==============================================================================
 # VPS-Craft IP Infrastructure Quality & Network Diagnostic Tool (ip.sh)
@@ -42,7 +45,7 @@ set -o pipefail
 # ------------------------------------------------------------------------------
 # 1. Constants & Default Configuration
 # ------------------------------------------------------------------------------
-SCRIPT_VERSION="v1.1.0"
+SCRIPT_VERSION="v1.2.0"
 PROJECT_URL="https://vps-craft.com"
 DEFAULT_EDGE_URL="https://edge.vps-craft.com"
 USER_AGENT="VPS-Craft-IP-Diag/${SCRIPT_VERSION}"
@@ -79,7 +82,8 @@ C_CYAN=""
 C_GREEN=""
 C_YELLOW=""
 C_RED=""
-C_GRAY=""
+C_LINE=""
+C_MUTED=""
 BG_GREEN=""
 BG_YELLOW=""
 BG_RED=""
@@ -98,7 +102,9 @@ init_colors() {
   C_GREEN=$'\033[32m'
   C_YELLOW=$'\033[33m'
   C_RED=$'\033[31m'
-  C_GRAY=$'\033[90m'
+  # Subtle dark gray strictly for hairline dividers; legible soft gray for muted text
+  C_LINE=$'\033[90m'
+  C_MUTED=$'\033[37m'
 
   BG_GREEN=$'\033[42;30;1m'
   BG_YELLOW=$'\033[43;30;1m'
@@ -131,7 +137,7 @@ dot_status() {
     yellow) printf '%s▲ %s%s' "$C_YELLOW" "$text" "$C_RESET" ;;
     red)    printf '%s✖ %s%s' "$C_RED" "$text" "$C_RESET" ;;
     cyan)   printf '%s◆ %s%s' "$C_CYAN" "$text" "$C_RESET" ;;
-    *)      printf '%s○ %s%s' "$C_GRAY" "$text" "$C_RESET" ;;
+    *)      printf '%s○ %s%s' "$C_MUTED" "$text" "$C_RESET" ;;
   esac
 }
 
@@ -140,13 +146,12 @@ print_section() {
   local subtitle="$2"
   printf '\n  %s%s%s' "$C_BOLD" "$title" "$C_RESET"
   if [ -n "$subtitle" ]; then
-    printf '  %s(%s)%s' "$C_DIM" "$subtitle" "$C_RESET"
+    printf '  %s(%s)%s' "$C_MUTED" "$subtitle" "$C_RESET"
   fi
-  printf '\n  %s──────────────────────────────────────────────────────────────────────────%s\n' "$C_GRAY" "$C_RESET"
+  printf '\n  %s──────────────────────────────────────────────────────────────────────────%s\n' "$C_LINE" "$C_RESET"
 }
 
 # Exact visual-width centered cell printer for multi-source tables (col_w=11)
-# Args: style(green|yellow|red|cyan|gray|plain_g|plain_y|plain_r|plain_c|plain_b|plain_dim|plain) text vis_w [col_w]
 fmt_cell() {
   local style="$1"
   local text="$2"
@@ -176,18 +181,19 @@ fmt_cell() {
   else
     local col=""
     case "$style" in
-      plain_g)   col="$C_GREEN" ;;
-      plain_y)   col="$C_YELLOW" ;;
-      plain_r)   col="$C_RED" ;;
-      plain_c)   col="$C_CYAN" ;;
-      plain_b)   col="$C_BOLD" ;;
-      plain_dim) col="$C_GRAY" ;;
+      plain_g)     col="$C_GREEN" ;;
+      plain_y)     col="$C_YELLOW" ;;
+      plain_r)     col="$C_RED" ;;
+      plain_c)     col="$C_CYAN" ;;
+      plain_b)     col="$C_BOLD" ;;
+      plain_muted) col="$C_MUTED" ;;
+      plain_dim)   col="$C_LINE" ;;
     esac
     printf '%s%s%s%s%s' "$ls" "$col" "$text" "$C_RESET" "$rs"
   fi
 }
 
-# Print a matrix row label with exact 14 display columns
+# Matrix row label with exact 14 display columns
 print_row_label() {
   local key="$1"
   local label="" pad=""
@@ -217,7 +223,7 @@ print_row_label() {
   printf '  %s%s%s%s' "$C_CYAN" "$label" "$C_RESET" "$pad"
 }
 
-# Exact visual-width bilingual KV row printer (22 display columns)
+# Exact visual-width bilingual KV row printer (22 display columns -> value starts at col 25)
 print_kv() {
   local key="$1"
   local value="$2"
@@ -243,7 +249,6 @@ print_kv() {
       cve)        label="CPE / CVE Records:";   pad="    " ;;
       feeds)      label="Threat Feeds (KV):";   pad="    " ;;
       radar)      label="CF Radar Traffic:";    pad="     " ;;
-      deep_intel) label="Shared Intel Cache:";  pad="   " ;;
       signals)    label="Relay / Risk Flags:";  pad="   " ;;
       smtp_out)   label="Port 25 Outbound:";    pad="     " ;;
       smtp_mx)    label="Mail Connectivity:";   pad="    " ;;
@@ -252,7 +257,6 @@ print_kv() {
       rbl_stats)  label="RBL Summary:";         pad="          " ;;
       vipi_score) label="VIPI Infra Score:";    pad="     " ;;
       gauge)      label="Health Scale:";        pad="         " ;;
-      matrix)     label="Provider Matrix:";     pad="      " ;;
       *)          label="${key}:";              pad="  " ;;
     esac
   else
@@ -275,7 +279,6 @@ print_kv() {
       cve)        label="软件指纹 / CVE:";      pad="       " ;;
       feeds)      label="聚合威胁情报库:";      pad="       " ;;
       radar)      label="Radar ASN 流量:";      pad="       " ;;
-      deep_intel) label="深度共享缓存:";        pad="         " ;;
       signals)    label="中继 / 共享信号:";     pad="      " ;;
       smtp_out)   label="本地 25 端口出站:";    pad="     " ;;
       smtp_mx)    label="邮局连通性:";          pad="           " ;;
@@ -284,7 +287,6 @@ print_kv() {
       rbl_stats)  label="RBL 检查统计:";        pad="         " ;;
       vipi_score) label="VIPI 综合评分:";       pad="        " ;;
       gauge)      label="健康度标尺:";          pad="           " ;;
-      matrix)     label="数据源状态矩阵:";      pad="       " ;;
       *)          label="${key}:";              pad="  " ;;
     esac
   fi
@@ -292,19 +294,59 @@ print_kv() {
   printf '  %s%s%s%s%s\n' "$C_CYAN" "$label" "$C_RESET" "$pad" "$value"
 }
 
+# Print a clean word-wrapped provider list with hanging indent (max 52 chars per value line)
+print_matrix_group() {
+  local tag_color="$1"
+  local tag_text="$2"
+  local tag_pad="$3"
+  local items_nl="$4"
+
+  [ -z "$items_nl" ] && return 0
+
+  local line="" first_line=1 item="" next=""
+  local max_w=52
+
+  while IFS= read -r item; do
+    [ -z "$item" ] && continue
+    if [ -z "$line" ]; then
+      line="$item"
+    else
+      next="${line} · ${item}"
+      if [ "${#next}" -gt "$max_w" ]; then
+        if [ "$first_line" -eq 1 ]; then
+          printf '    %s%s%s%s%s\n' "$tag_color" "$tag_text" "$C_RESET" "$tag_pad" "$line"
+          first_line=0
+        else
+          printf '                      %s\n' "$line"
+        fi
+        line="$item"
+      else
+        line="$next"
+      fi
+    fi
+  done <<EOF
+$items_nl
+EOF
+
+  if [ -n "$line" ]; then
+    if [ "$first_line" -eq 1 ]; then
+      printf '    %s%s%s%s%s\n' "$tag_color" "$tag_text" "$C_RESET" "$tag_pad" "$line"
+    else
+      printf '                      %s\n' "$line"
+    fi
+  fi
+}
+
 msg_t() {
-  local zh="$1"
-  local en="$2"
-  if [ "$LANG_CODE" = "en" ]; then
-    printf '%s' "$en"
-  else
-    printf '%s' "$zh"
+  local zh="$1" en="$2"
+  if [ "$LANG_CODE" = "en" ]; then printf '%s' "$en"
+  else printf '%s' "$zh"
   fi
 }
 
 log_status() {
   if [ "$OPT_JSON" -eq 0 ]; then
-    printf '%s[INFO]%s %s\n' "$C_DIM" "$C_RESET" "$1" >&2
+    printf '%s[INFO]%s %s\n' "$C_MUTED" "$C_RESET" "$1" >&2
   fi
 }
 
@@ -334,8 +376,7 @@ init_workspace() {
 }
 
 validate_ipv4() {
-  local ip="$1"
-  printf '%s' "$ip" | awk -F'.' '
+  printf '%s' "$1" | awk -F'.' '
     NF == 4 {
       ok = 1
       for (i = 1; i <= 4; i++) {
@@ -362,8 +403,7 @@ validate_ipv6() {
 }
 
 is_private_ip() {
-  local ip="$1"
-  case "$ip" in
+  case "$1" in
     10.*|127.*|169.254.*|192.168.*|0.*) return 0 ;;
     172.1[6-9].*|172.2[0-9].*|172.3[0-1].*) return 0 ;;
     100.6[4-9].*|100.[7-9][0-9].*|100.1[0-1][0-9].*|100.12[0-7].*) return 0 ;;
@@ -373,13 +413,11 @@ is_private_ip() {
 }
 
 sanitize_asn() {
-  local raw="$1"
-  printf '%s' "$raw" | sed -n 's/^[Aa][Ss]//; s/[^0-9].*$//; /^[0-9][0-9]*$/p'
+  printf '%s' "$1" | sed -n 's/^[Aa][Ss]//; s/[^0-9].*$//; /^[0-9][0-9]*$/p'
 }
 
 canonicalize_ipv6() {
-  local ip="$1"
-  printf '%s\n' "$ip" | awk '
+  printf '%s\n' "$1" | awk '
     {
       s = tolower($0)
       n = split(s, halves, "::")
@@ -393,16 +431,12 @@ canonicalize_ipv6() {
       missing = 8 - nl - nr
       out = ""
       for (i = 1; i <= nl; i++) {
-        g = L[i]
-        while (length(g) < 4) g = "0" g
+        g = L[i]; while (length(g) < 4) g = "0" g
         out = (out == "" ? g : out ":" g)
       }
-      for (i = 1; i <= missing; i++) {
-        out = (out == "" ? "0000" : out ":0000")
-      }
+      for (i = 1; i <= missing; i++) out = (out == "" ? "0000" : out ":0000")
       for (i = 1; i <= nr; i++) {
-        g = R[i]
-        while (length(g) < 4) g = "0" g
+        g = R[i]; while (length(g) < 4) g = "0" g
         out = (out == "" ? g : out ":" g)
       }
       print out
@@ -452,8 +486,7 @@ mask_ip() {
 }
 
 mask_ptr_if_needed() {
-  local ptr="$1"
-  local raw_ip="$2"
+  local ptr="$1" raw_ip="$2"
   if [ "$OPT_PRIVACY" -eq 0 ] || [ -z "$ptr" ]; then
     printf '%s' "$ptr"
     return
@@ -677,8 +710,7 @@ awk_flatten_json() {
 }
 
 json_get() {
-  local file="$1"
-  local path="$2"
+  local file="$1" path="$2"
   [ -s "$file" ] || return 0
 
   case "$JSON_ENGINE" in
@@ -726,8 +758,7 @@ PY
 }
 
 json_array_len() {
-  local file="$1"
-  local path="$2"
+  local file="$1" path="$2"
   [ -s "$file" ] || { printf '0'; return 0; }
 
   case "$JSON_ENGINE" in
@@ -772,8 +803,7 @@ PY
 }
 
 json_array_items() {
-  local file="$1"
-  local path="$2"
+  local file="$1" path="$2"
   [ -s "$file" ] || return 0
   local n=0 i=0 item=""
   n="$(json_array_len "$file" "$path")"
@@ -789,9 +819,7 @@ json_array_items() {
 # 5. DNS Resolution Layer (Local Direct Preferred + DoH Fallback)
 # ------------------------------------------------------------------------------
 dns_query_doh() {
-  local qname="$1"
-  local qtype="$2"
-  local out_file="$3"
+  local qname="$1" qtype="$2" out_file="$3"
   local type_num=1
   case "$qtype" in
     A)    type_num=1 ;;
@@ -817,8 +845,7 @@ dns_query_doh() {
 }
 
 dns_query_local() {
-  local qname="$1"
-  local qtype="$2"
+  local qname="$1" qtype="$2"
   case "$DNS_CLIENT" in
     dig)
       dig +short +time=3 +tries=1 "$qname" "$qtype" 2>/dev/null | sed 's/^"//; s/"$//'
@@ -860,12 +887,8 @@ dns_query_local() {
 }
 
 dns_query() {
-  local qname="$1"
-  local qtype="$2"
-  local allow_doh="$3"
-  local tmp_doh="$4"
+  local qname="$1" qtype="$2" allow_doh="$3" tmp_doh="$4"
   local res=""
-
   if [ "$DNS_CLIENT" != "doh" ]; then
     res="$(dns_query_local "$qname" "$qtype")"
     if [ -n "$res" ]; then
@@ -882,14 +905,15 @@ dns_query() {
 # 6. Module A: Public Egress IP & Basic Attribution (Local Direct)
 # ------------------------------------------------------------------------------
 detect_egress_ip() {
-  local fam="$1"
-  local prefix="$2"
+  local fam="$1" prefix="$2"
   local ip=""
   local raw_file="${TMP_DIR}/${prefix}_ipwhois.json"
   local info_file="${TMP_DIR}/${prefix}_ipinfo.json"
   local trace_file="${TMP_DIR}/${prefix}_trace.txt"
+  local probe_to=4
+  [ "$fam" = "6" ] && probe_to=3
 
-  if curl "-${fam}" -s --connect-timeout 4 --max-time "$HTTP_TIMEOUT" \
+  if curl "-${fam}" -s --connect-timeout 2 --max-time "$probe_to" \
       -A "$USER_AGENT" "https://ipwho.is/" > "$raw_file" 2>/dev/null; then
     local ok_flag=""
     ok_flag="$(json_get "$raw_file" "success")"
@@ -903,7 +927,7 @@ detect_egress_ip() {
   fi
   : > "$raw_file"
 
-  if curl "-${fam}" -s --connect-timeout 4 --max-time "$HTTP_TIMEOUT" \
+  if curl "-${fam}" -s --connect-timeout 2 --max-time "$probe_to" \
       -A "$USER_AGENT" "https://www.cloudflare.com/cdn-cgi/trace" > "$trace_file" 2>/dev/null; then
     ip="$(awk -F'=' '$1 == "ip" {print $2; exit}' "$trace_file" | tr -d '\r')"
   fi
@@ -911,7 +935,7 @@ detect_egress_ip() {
   if [ -z "$ip" ]; then
     local ipify_url="https://api.ipify.org"
     [ "$fam" = "6" ] && ipify_url="https://api6.ipify.org"
-    ip="$(curl "-${fam}" -s --connect-timeout 4 --max-time "$HTTP_TIMEOUT" -A "$USER_AGENT" "$ipify_url" 2>/dev/null | tr -d '\r\n ')"
+    ip="$(curl "-${fam}" -s --connect-timeout 2 --max-time "$probe_to" -A "$USER_AGENT" "$ipify_url" 2>/dev/null | tr -d '\r\n ')"
   fi
 
   [ -z "$ip" ] && return 1
@@ -1035,9 +1059,7 @@ EOF
 
 # Portable Outbound TCP/25 SMTP Greeting Probe (no email sent, immediate QUIT)
 probe_single_smtp25() {
-  local fam="$1"
-  local host="$2"
-  local out_file="$3"
+  local fam="$1" host="$2" out_file="$3"
 
   if command -v python3 >/dev/null 2>&1; then
     python3 - "$fam" "$host" <<'PY' > "$out_file" 2>/dev/null
@@ -1080,7 +1102,6 @@ PY
     return 0
   fi
 
-  # Fallback without python3: resolve A/AAAA first, then TCP connect with 3s timeout
   local qtype="A"
   [ "$fam" = "6" ] && qtype="AAAA"
   local target_ip=""
@@ -1095,10 +1116,8 @@ PY
       printf 'open\n' > "$out_file"
     else
       local rc=$?
-      if [ "$rc" -eq 2 ]; then
-        printf 'reject\n' > "$out_file"
-      else
-        printf 'blocked\n' > "$out_file"
+      if [ "$rc" -eq 2 ]; then printf 'reject\n' > "$out_file"
+      else printf 'blocked\n' > "$out_file"
       fi
     fi
   elif command -v nc >/dev/null 2>&1; then
@@ -1108,10 +1127,8 @@ PY
     else
       nc "-${fam}" -w 3 -z "$target_ip" 25 >/dev/null 2>&1 && nc_ok=0
     fi
-    if [ "$nc_ok" -eq 0 ]; then
-      printf 'open\n' > "$out_file"
-    else
-      printf 'blocked\n' > "$out_file"
+    if [ "$nc_ok" -eq 0 ]; then printf 'open\n' > "$out_file"
+    else printf 'blocked\n' > "$out_file"
     fi
   else
     local c_url="telnet://${target_ip}:25"
@@ -1125,9 +1142,7 @@ PY
 }
 
 collect_smtp25_suite() {
-  local fam="$1"
-  local out_dir="$2"
-
+  local fam="$1" out_dir="$2"
   probe_single_smtp25 "$fam" "gmail-smtp-in.l.google.com" "${out_dir}/smtp_gmail" &
   local p1=$!
   probe_single_smtp25 "$fam" "outlook-com.olc.protection.outlook.com" "${out_dir}/smtp_outlook" &
@@ -1140,7 +1155,6 @@ collect_smtp25_suite() {
   local p5=$!
   probe_single_smtp25 "$fam" "163mx01.mxmail.netease.com" "${out_dir}/smtp_163" &
   local p6=$!
-
   wait "$p1" "$p2" "$p3" "$p4" "$p5" "$p6" 2>/dev/null || true
 }
 
@@ -1148,13 +1162,10 @@ collect_smtp25_suite() {
 collect_rbl_suite() {
   local fam="$1" ip="$2" out_dir="$3"
   local rev=""
-  if [ "$fam" = "4" ]; then
-    rev="$(reverse_ipv4 "$ip")"
-  else
-    rev="$(reverse_ipv6_nibbles "$ip")"
+  if [ "$fam" = "4" ]; then rev="$(reverse_ipv4 "$ip")"
+  else rev="$(reverse_ipv6_nibbles "$ip")"
   fi
 
-  # RFC 5782 Spamhaus Canary via LOCAL resolver only
   (
     if [ "$DNS_CLIENT" = "doh" ]; then
       printf 'doh_blocked\n' > "${out_dir}/rbl_canary"
@@ -1172,7 +1183,6 @@ collect_rbl_suite() {
   ) &
   local pid_c=$!
 
-  # Spamhaus ZEN (SBL + CSS + XBL/CBL + DROP + PBL; never double-count sublists)
   (
     if [ "$DNS_CLIENT" = "doh" ]; then
       : > "${out_dir}/rbl_zen"
@@ -1350,8 +1360,8 @@ maybe_prompt_turnstile_unlock() {
   printf '\n' >&2
   printf '%s%s%s\n' "$C_YELLOW" \
     "$(msg_t \
-      '全网共享缓存暂未收录当前 IP 的深度信誉数据（AbuseIPDB / GreyNoise / IPregistry），可打开下方链接完成人机验证解锁（或按 Enter 直接输出当前报告）：' \
-      'Deep shared cache (AbuseIPDB / GreyNoise / IPregistry) is not yet populated for this IP. Open the URL below to complete Turnstile verification (or press Enter to output current report):')" \
+      '全网共享缓存暂未收录当前 IP 的深度信誉数据（IPregistry / AbuseIPDB / GreyNoise），可打开下方链接完成人机校验写入缓存（或直接按 Enter 输出当前报告）：' \
+      'Shared deep cache (IPregistry / AbuseIPDB / GreyNoise) is not yet populated for this IP. Open the URL below to complete Turnstile verification (or press Enter to output current report):')" \
     "$C_RESET" >&2
   printf '  %s%s%s%s\n' "$C_CYAN" "$C_UNDER" "$unlock_url" "$C_RESET" >&2
 
@@ -1398,7 +1408,7 @@ maybe_prompt_turnstile_unlock() {
       cp "$retry_code" "$code_file"
       rm -f "${body_file}.flat"
       if [ "$still_locked" != "true" ]; then
-        log_status "$(msg_t '深度信誉缓存已解锁，已加载完整数据。' 'Deep reputation cache unlocked; full intelligence loaded.')"
+        log_status "$(msg_t '深度信誉缓存已更新，已加载完整数据。' 'Deep reputation cache populated; full intelligence loaded.')"
         return 0
       fi
       attempt=$((attempt + 1))
@@ -1420,7 +1430,6 @@ maybe_prompt_turnstile_unlock() {
 # ------------------------------------------------------------------------------
 # 9. Module D: Classification Normalizer & Full Diagnostic Pipeline
 # ------------------------------------------------------------------------------
-# Normalize provider category into "style|label|vis_width" for crisp aligned pills
 classify_type_cell() {
   local raw=""
   raw="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
@@ -1505,13 +1514,13 @@ classify_type_cell() {
       else printf 'green|常规|4'
       fi
       ;;
-    locked)
-      if [ "$LANG_CODE" = "en" ]; then printf 'plain_dim|Locked|6'
-      else printf 'plain_dim|待解锁|6'
+    uncached)
+      if [ "$LANG_CODE" = "en" ]; then printf 'plain_muted|Uncached|8'
+      else printf 'plain_muted|未缓存|6'
       fi
       ;;
     *)
-      printf 'plain_dim|-|1'
+      printf 'plain_muted|-|1'
       ;;
   esac
 }
@@ -1672,7 +1681,6 @@ run_family_diagnostics() {
   [ -n "$pid_smtp" ] && wait "$pid_smtp" 2>/dev/null || true
   [ -n "$pid_worker" ] && wait "$pid_worker" 2>/dev/null || true
 
-  # ---- Optional Interactive Turnstile Unlock ----
   if [ "$OPT_NO_WORKER" -eq 0 ]; then
     maybe_prompt_turnstile_unlock "$fam" "$asn" "${work}/worker.json" "${work}/worker.hdr" "${work}/worker.code"
   fi
@@ -1801,16 +1809,13 @@ EOF
         blocked)     s_tested=$((s_tested + 1)) ;;
       esac
     done
-    if [ "$s_open" -gt 0 ]; then
-      smtp_outbound="open"
-    elif [ "$s_tested" -eq 0 ]; then
-      smtp_outbound="na"
-    else
-      smtp_outbound="blocked"
+    if [ "$s_open" -gt 0 ]; then smtp_outbound="open"
+    elif [ "$s_tested" -eq 0 ]; then smtp_outbound="na"
+    else smtp_outbound="blocked"
     fi
   fi
 
-  # ---- Parse RBL Suite (Strict Anti-False-Positive Return-Code Decoding) ----
+  # ---- Parse RBL Suite (Strict Anti-False-Positive Decoding) ----
   local rbl_canary=""
   rbl_canary="$(cat "${work}/rbl_canary" 2>/dev/null)"
   [ -z "$rbl_canary" ] && rbl_canary="blocked"
@@ -1824,8 +1829,7 @@ EOF
   local zen_raw=""
   zen_raw="$(cat "${work}/rbl_zen" 2>/dev/null)"
   if printf '%s\n' "$zen_raw" | grep -Eq '^127\.255\.255\.'; then
-    zen_status="refused"
-    zen_detail="Query Refused (Open Resolver)"
+    zen_status="refused"; zen_detail="Query Refused (Open Resolver)"
     rbl_refused=$((rbl_refused + 1))
   elif [ -n "$zen_raw" ]; then
     local has_high=0 has_pbl=0 tags="" a="" last_oct=""
@@ -1927,6 +1931,7 @@ EOF
   local w_gn_status="" w_gn_class="" w_gn_riot="" w_gn_noise="" w_gn_name=""
   local w_comp_type="" w_conn_type=""
   local w_is_cloud="" w_is_abuser="" w_is_attacker="" w_relay_sig="" w_shared_sig=""
+  local ipreg_loaded=0
 
   if [ "$OPT_NO_WORKER" -eq 0 ]; then
     w_http="$(cat "${work}/worker.code" 2>/dev/null)"
@@ -1973,6 +1978,11 @@ EOF
       w_is_attacker="$(json_get "$wf" "data.sharedAccess.isAttacker")"
       w_relay_sig="$(json_get "$wf" "data.sharedAccess.commercialRelaySignal")"
       w_shared_sig="$(json_get "$wf" "data.sharedAccess.sharedEgressSignal")"
+
+      # Determine whether IPregistry actually returned data (avoid treating default false as verified!)
+      if [ "$w_unlock_req" != "true" ] || [ -n "$w_conn_type" ] || [ -n "$w_comp_type" ]; then
+        ipreg_loaded=1
+      fi
     elif [ "$w_http" = "429" ]; then
       w_status="rate_limited"
       w_err_code="RATE_LIMITED"
@@ -1987,63 +1997,65 @@ EOF
     fi
   fi
 
-  # ---- Derive Normalized IP Type Matrix Values ----
-  # 1) IPregistry (from Worker KV)
-  local t_ipreg_use="" t_ipreg_co=""
-  if [ -n "$w_conn_type" ]; then
-    t_ipreg_use="$w_conn_type"
-  elif [ "$w_unlock_req" = "true" ]; then
-    t_ipreg_use="locked"
-  fi
-  if [ -n "$w_comp_type" ]; then
-    t_ipreg_co="$w_comp_type"
-  elif [ "$w_unlock_req" = "true" ]; then
-    t_ipreg_co="locked"
+  # ---- Derive Normalized IP Type Matrix Values (No False Positives on Uncached Defaults) ----
+  # Show "uncached" only when Worker explicitly indicates Turnstile unlock is ready; else "-"
+  local uncached_token=""
+  if [ "$w_unlock_req" = "true" ] && [ "$w_turnstile" = "true" ]; then
+    uncached_token="uncached"
   fi
 
-  # 2) PeeringDB (from ASN registration)
-  local t_pdb_use="" t_pdb_co=""
-  if [ -n "$pdb_type" ]; then
-    t_pdb_co="$pdb_type"
-    case "$(printf '%s' "$pdb_type" | tr '[:upper:]' '[:lower:]')" in
-      content)         t_pdb_use="hosting" ;;
-      "cable/dsl/isp") t_pdb_use="isp" ;;
-      enterprise)      t_pdb_use="business" ;;
-      "educational/research") t_pdb_use="education" ;;
-      government)      t_pdb_use="government" ;;
-      *)               t_pdb_use="" ;;
-    esac
-  fi
-
-  # 3) ip-api.com (local direct)
+  # 1) ip-api.com (local direct)
   local t_ipapi_use=""
   if [ "$ipapi_hosting" = "true" ]; then t_ipapi_use="hosting"
   elif [ "$ipapi_mobile" = "true" ]; then t_ipapi_use="mobile"
   elif [ "$ipapi_hosting" = "false" ]; then t_ipapi_use="non_dc"
   fi
 
-  # 4) IPQuery (local direct)
+  # 2) IPQuery (local direct)
   local t_ipq_use=""
   if [ "$ipq_dc" = "true" ]; then t_ipq_use="hosting"
   elif [ "$ipq_mobile" = "true" ]; then t_ipq_use="mobile"
   elif [ "$ipq_dc" = "false" ]; then t_ipq_use="non_dc"
   fi
 
-  # 5) Edge-KV / Shodan composite
+  # 3) PeeringDB (local direct ASN registration)
+  local t_pdb_use="" t_pdb_co=""
+  if [ -n "$pdb_type" ]; then
+    t_pdb_co="$pdb_type"
+    case "$(printf '%s' "$pdb_type" | tr '[:upper:]' '[:lower:]')" in
+      content)                t_pdb_use="hosting" ;;
+      "cable/dsl/isp")        t_pdb_use="isp" ;;
+      enterprise)             t_pdb_use="business" ;;
+      "educational/research") t_pdb_use="education" ;;
+      government)             t_pdb_use="government" ;;
+      *)                      t_pdb_use="" ;;
+    esac
+  fi
+
+  # 4) IPregistry (Worker shared cache)
+  local t_ipreg_use="" t_ipreg_co=""
+  if [ -n "$w_conn_type" ]; then t_ipreg_use="$w_conn_type"
+  elif [ "$w_unlock_req" = "true" ]; then t_ipreg_use="$uncached_token"
+  fi
+  if [ -n "$w_comp_type" ]; then t_ipreg_co="$w_comp_type"
+  elif [ "$w_unlock_req" = "true" ]; then t_ipreg_co="$uncached_token"
+  fi
+
+  # 5) Edge-KV / Shodan composite (only assert "standard" when IPregistry actually verified)
   local t_edge_use="" t_edge_co=""
   if [ "$w_is_cloud" = "true" ] || [ "$shodan_has_cloud" -eq 1 ]; then
     t_edge_use="cloud"
     t_edge_co="cloud_co"
   elif [ "$w_shared_sig" = "true" ]; then
     t_edge_use="shared"
-  elif [ "$w_status" = "ok" ]; then
+  elif [ "$ipreg_loaded" -eq 1 ]; then
     t_edge_use="standard"
   fi
   if [ -z "$t_edge_co" ] && [ "$w_relay_sig" = "true" ]; then
     t_edge_co="relay"
   fi
 
-  # ---- Compute Final Score (Authoritative Worker VIPI or Local Baseline) ----
+  # ---- Compute Final Score ----
   local final_score="" final_grade="" score_source="worker-vipi"
   if [ "$w_status" = "ok" ] && printf '%s' "$w_score" | grep -Eq '^[0-9]+$'; then
     final_score="$w_score"
@@ -2076,7 +2088,7 @@ EOF
 }
 
 # ------------------------------------------------------------------------------
-# 10. Module E: Refined Terminal Renderer (Clean, Airy, Strictly Aligned)
+# 10. Module E: Refined Terminal Renderer (Clean, Crisp, Legible, Zero-Wrap)
 # ------------------------------------------------------------------------------
 render_health_bar() {
   local score="${1:-0}"
@@ -2104,27 +2116,27 @@ render_health_bar() {
   while [ "$i" -lt "$empty" ]; do e_str="${e_str}${e_ch}"; i=$((i + 1)); done
 
   if [ -n "$C_RESET" ]; then
+    # Proportionally exact 40-column scale: 0-44 (18 cols) | 45-74 (12 cols) | 75-100 (10 cols)
     local l_red l_yel l_grn
     if [ "$LANG_CODE" = "en" ]; then
-      l_red="HighRisk(0-44) "
-      l_yel="Moderate(45-74) "
-      l_grn="Healthy  "
+      l_red=" HighRisk 0-44    "  # 18 cols
+      l_yel=" Mid 45-74  "        # 12 cols
+      l_grn=" Good 75+ "          # 10 cols
     else
-      l_red="高危(0-44)     "
-      l_yel="中等(45-74)     "
-      l_grn="优良     "
+      l_red=" 高危 0-44        "  # 1+4+1+4+8 = 18 cols
+      l_yel=" 中等 45-74 "        # 1+4+1+5+1 = 12 cols
+      l_grn=" 优良75+  "          # 1+4+3+2   = 10 cols
     fi
     print_kv "gauge" "${BG_RED}${l_red}${BG_YELLOW}${l_yel}${BG_GREEN}${l_grn}${C_RESET}"
     printf '                        %s%s%s%s%s  %s%s/100 [%s]%s\n' \
-      "$bar_color" "$f_str" "$C_GRAY" "$e_str" "$C_RESET" "$C_BOLD" "$score" "$grade" "$C_RESET"
+      "$bar_color" "$f_str" "$C_LINE" "$e_str" "$C_RESET" "$C_BOLD" "$score" "$grade" "$C_RESET"
   else
     print_kv "gauge" "[${f_str}${e_str}] ${score}/100 [${grade}]"
   fi
 }
 
 render_smtp_pill() {
-  local name="$1"
-  local status="$2"
+  local name="$1" status="$2"
   case "$status" in
     open)    pill green "$name" ;;
     reject)  pill yellow "$name" ;;
@@ -2146,7 +2158,7 @@ render_rbl_inline() {
 }
 
 print_yn_cell() {
-  local state="$1" # yes | no | locked | na
+  local state="$1" # yes | no | uncached | na
   case "$state" in
     yes)
       if [ "$LANG_CODE" = "en" ]; then fmt_cell plain_r "Yes" 3 11
@@ -2158,13 +2170,13 @@ print_yn_cell() {
       else fmt_cell plain_g "否" 2 11
       fi
       ;;
-    locked)
-      if [ "$LANG_CODE" = "en" ]; then fmt_cell plain_dim "Locked" 6 11
-      else fmt_cell plain_dim "待解锁" 6 11
+    uncached)
+      if [ "$LANG_CODE" = "en" ]; then fmt_cell plain_muted "Uncached" 8 11
+      else fmt_cell plain_muted "未缓存" 6 11
       fi
       ;;
     *)
-      fmt_cell plain_dim "-" 1 11
+      fmt_cell plain_muted "-" 1 11
       ;;
   esac
 }
@@ -2188,20 +2200,21 @@ render_family_terminal() {
     *)   grade_style="red" ;;
   esac
 
-  # ==================== CLEAN TOP HEADER ====================
+  # ==================== SLEEK OPEN-EDGE TOP HEADER ====================
   printf '\n'
-  printf '  %s╭────────────────────────────────────────────────────────────────────────╮%s\n' "$C_CYAN" "$C_RESET"
-  printf '    %s%s · IPv%s%s   %s\n' \
-    "$C_BOLD" \
+  printf '  %s──────────────────────────────────────────────────────────────────────────%s\n' "$C_CYAN" "$C_RESET"
+  printf '  %s┃%s %s%s · IPv%s%s   %s\n' \
+    "$C_CYAN" "$C_RESET" "$C_BOLD" \
     "$(msg_t 'VPS-Craft IP 基础设施质量诊断报告' 'VPS-Craft IP Infrastructure Diagnostic Report')" \
     "$fam" "$C_RESET" \
     "$(pill "$grade_style" "VIPI ${final_score} / ${final_grade}")"
-  printf '    %s%s%s  %s|%s  %s  %s|%s  %s (%s)  %s|%s  %s%s%s\n' \
+  printf '  %s┃%s %s%s%s  %s|%s  %s  %s|%s  %s (%s)  %s|%s  %s%s%s\n' \
+    "$C_CYAN" "$C_RESET" \
     "$C_YELLOW" "$disp_ip" "$C_RESET" \
-    "$C_GRAY" "$C_RESET" "$now_utc" \
-    "$C_GRAY" "$C_RESET" "$mode_label" "$SCRIPT_VERSION" \
-    "$C_GRAY" "$C_RESET" "$C_CYAN" "$PROJECT_URL" "$C_RESET"
-  printf '  %s╰────────────────────────────────────────────────────────────────────────╯%s\n' "$C_CYAN" "$C_RESET"
+    "$C_LINE" "$C_RESET" "$now_utc" \
+    "$C_LINE" "$C_RESET" "$mode_label" "$SCRIPT_VERSION" \
+    "$C_LINE" "$C_RESET" "$C_CYAN" "$PROJECT_URL" "$C_RESET"
+  printf '  %s──────────────────────────────────────────────────────────────────────────%s\n' "$C_CYAN" "$C_RESET"
 
   # ==================== SECTION 1: BASIC INFO ====================
   print_section \
@@ -2210,17 +2223,17 @@ render_family_terminal() {
 
   local ip_line="${C_BOLD}${disp_ip}${C_RESET}"
   if [ -n "$w_subnet" ]; then
-    ip_line="${ip_line}  ${C_DIM}($(msg_t '聚合段' 'Subnet'): ${w_subnet})${C_RESET}"
+    ip_line="${ip_line}  ${C_MUTED}($(msg_t '聚合段' 'Subnet'): ${w_subnet})${C_RESET}"
   elif [ -n "$bgp_prefix" ]; then
-    ip_line="${ip_line}  ${C_DIM}(Prefix: ${bgp_prefix})${C_RESET}"
+    ip_line="${ip_line}  ${C_MUTED}(Prefix: ${bgp_prefix})${C_RESET}"
   fi
   print_kv "ip" "$ip_line"
 
   local asn_holder="${ripe_holder:-${geo_org:-N/A}}"
   if [ -n "$asn" ]; then
-    print_kv "asn" "${C_BOLD}AS${asn}${C_RESET}  ${C_DIM}(${asn_holder})${C_RESET}"
+    print_kv "asn" "${C_BOLD}AS${asn}${C_RESET}  ${C_MUTED}(${asn_holder})${C_RESET}"
   else
-    print_kv "asn" "${C_DIM}N/A${C_RESET}"
+    print_kv "asn" "${C_MUTED}N/A${C_RESET}"
   fi
 
   local org_disp="${geo_org:-${ripe_holder:-N/A}}"
@@ -2229,7 +2242,6 @@ render_family_terminal() {
   fi
   print_kv "org" "$org_disp"
 
-  # Multi-source Geo summary
   local geo_loc=""
   [ -n "$geo_cc" ] && geo_loc="[${geo_cc}]"
   [ -n "$geo_country" ] && geo_loc="${geo_loc} ${geo_country}"
@@ -2250,26 +2262,26 @@ render_family_terminal() {
   local reg_line=""
   [ -n "$reg_cc" ] && reg_line="[${reg_cc}] "
   reg_line="${reg_line}${rir_up}"
-  [ -n "$cymru_alloc" ] && reg_line="${reg_line}  ${C_DIM}($(msg_t '分配' 'Alloc'): ${cymru_alloc})${C_RESET}"
-  [ -n "$reg_netname" ] && reg_line="${reg_line}  ${C_DIM}[${reg_netname}]${C_RESET}"
+  [ -n "$cymru_alloc" ] && reg_line="${reg_line}  ${C_MUTED}($(msg_t '分配' 'Alloc'): ${cymru_alloc})${C_RESET}"
+  [ -n "$reg_netname" ] && reg_line="${reg_line}  ${C_MUTED}[${reg_netname}]${C_RESET}"
   print_kv "reg" "$reg_line"
 
   if [ -n "$geo_tz" ] || [ -n "$geo_lat" ]; then
     local tz_line="${geo_tz:-N/A}"
-    [ -n "$geo_lat" ] && [ -n "$geo_lon" ] && tz_line="${tz_line}  ${C_DIM}(${geo_lat}, ${geo_lon})${C_RESET}"
+    [ -n "$geo_lat" ] && [ -n "$geo_lon" ] && tz_line="${tz_line}  ${C_MUTED}(${geo_lat}, ${geo_lon})${C_RESET}"
     print_kv "tz" "$tz_line"
   fi
 
   local origin_line=""
   case "$origin_ref_key" in
     native-consistent)
-      origin_line="$(dot_status green "$(msg_t '原生归属一致' 'Native Consistent')")  ${C_DIM}($(msg_t "注册地 ${reg_cc} = 使用地 ${geo_cc}" "RIR ${reg_cc} = Geo ${geo_cc}"))${C_RESET}"
+      origin_line="$(dot_status green "$(msg_t '原生归属一致' 'Native Consistent')")  ${C_MUTED}($(msg_t "注册地 ${reg_cc} = 使用地 ${geo_cc}" "RIR ${reg_cc} = Geo ${geo_cc}"))${C_RESET}"
       ;;
     broadcast-geofeed)
-      origin_line="$(dot_status cyan "$(msg_t '跨区广播 · 已声明 Geofeed' 'Broadcast · Geofeed Declared')")  ${C_DIM}($(msg_t "注册地 ${reg_cc} -> 使用地 ${geo_cc}" "RIR ${reg_cc} -> Geo ${geo_cc}"))${C_RESET}"
+      origin_line="$(dot_status cyan "$(msg_t '跨区广播 · 已声明 Geofeed' 'Broadcast · Geofeed Declared')")  ${C_MUTED}($(msg_t "注册地 ${reg_cc} -> 使用地 ${geo_cc}" "RIR ${reg_cc} -> Geo ${geo_cc}"))${C_RESET}"
       ;;
     broadcast-cross-region)
-      origin_line="$(dot_status yellow "$(msg_t '跨区广播网段参考' 'Cross-Region Broadcast Ref')")  ${C_DIM}($(msg_t "注册地 ${reg_cc} ≠ 使用地 ${geo_cc}" "RIR ${reg_cc} != Geo ${geo_cc}"))${C_RESET}"
+      origin_line="$(dot_status yellow "$(msg_t '跨区广播网段参考' 'Cross-Region Broadcast Ref')")  ${C_MUTED}($(msg_t "注册地 ${reg_cc} ≠ 使用地 ${geo_cc}" "RIR ${reg_cc} != Geo ${geo_cc}"))${C_RESET}"
       ;;
     *)
       origin_line="$(dot_status gray "$(msg_t '信息不足' 'Insufficient Data')")"
@@ -2290,25 +2302,26 @@ render_family_terminal() {
     "$(msg_t '二、IP 类型属性' '2. IP Type Attributes')" \
     "$(msg_t '多库交叉比对 · 使用类型 / 公司类型' 'Multi-DB Usage & Company Classification')"
 
+  # Always-available local DBs on the left, Worker cache DBs on the right
   print_row_label "db"
-  fmt_cell plain_b "IPregistry" 10 11; printf ' '
-  fmt_cell plain_b "PeeringDB"   9 11; printf ' '
   fmt_cell plain_b "ip-api"      6 11; printf ' '
   fmt_cell plain_b "IPQuery"     7 11; printf ' '
+  fmt_cell plain_b "PeeringDB"   9 11; printf ' '
+  fmt_cell plain_b "IPregistry" 10 11; printf ' '
   fmt_cell plain_b "Edge-KV"     7 11; printf '\n'
 
   print_row_label "usage"
-  print_typed_cell "$t_ipreg_use"; printf ' '
-  print_typed_cell "$t_pdb_use";   printf ' '
   print_typed_cell "$t_ipapi_use"; printf ' '
   print_typed_cell "$t_ipq_use";   printf ' '
+  print_typed_cell "$t_pdb_use";   printf ' '
+  print_typed_cell "$t_ipreg_use"; printf ' '
   print_typed_cell "$t_edge_use";  printf '\n'
 
   print_row_label "company"
-  print_typed_cell "$t_ipreg_co";  printf ' '
+  print_typed_cell "";             printf ' '
+  print_typed_cell "";             printf ' '
   print_typed_cell "$t_pdb_co";    printf ' '
-  print_typed_cell "";             printf ' '
-  print_typed_cell "";             printf ' '
+  print_typed_cell "$t_ipreg_co";  printf ' '
   print_typed_cell "$t_edge_co";   printf '\n'
 
   # ==================== SECTION 3: BGP TOPOLOGY & PUBLIC EXPOSURE ====================
@@ -2326,7 +2339,7 @@ render_family_terminal() {
     elif [ "$fam" = "6" ] && [ -n "$prefix_len" ] && [ "$prefix_len" -ge 48 ] 2>/dev/null; then
       gran_note=" · $(msg_t "细粒度 /${prefix_len} 段" "Fine-grained /${prefix_len}")"
     fi
-    prefix_note="${bgp_prefix}  ${C_DIM}(${ann_str}${gran_note})${C_RESET}"
+    prefix_note="${bgp_prefix}  ${C_MUTED}(${ann_str}${gran_note})${C_RESET}"
   fi
   print_kv "bgp_prefix" "$prefix_note"
 
@@ -2337,7 +2350,7 @@ render_family_terminal() {
   esac
 
   if [ -n "$geofeed_url" ]; then
-    print_kv "geofeed" "$(dot_status green "$(msg_t '已声明' 'Declared')")  ${C_DIM}${geofeed_url}${C_RESET}"
+    print_kv "geofeed" "$(dot_status green "$(msg_t '已声明' 'Declared')")  ${C_MUTED}${geofeed_url}${C_RESET}"
   else
     print_kv "geofeed" "$(dot_status gray "$(msg_t '未声明' 'Not Declared')")"
   fi
@@ -2349,15 +2362,15 @@ render_family_terminal() {
     if [ -n "$left_transit_pct" ]; then
       local pct_int="${left_transit_pct%%.*}"
       if [ "${pct_int:-0}" -ge 75 ] && [ "${nb_right:-0}" -le 2 ] 2>/dev/null; then
-        print_kv "transit" "${C_YELLOW}${left_transit_pct}%${C_RESET}  ${C_DIM}($(msg_t '高上游转接占比 · 末梢/托管网段特征' 'High upstream transit · Stub/Edge AS profile'))${C_RESET}"
+        print_kv "transit" "${C_YELLOW}${left_transit_pct}%${C_RESET}  ${C_MUTED}($(msg_t '高上游转接占比 · 末梢/托管网段特征' 'High upstream transit · Stub/Edge AS profile'))${C_RESET}"
       elif [ "${pct_int:-0}" -ge 60 ]; then
-        print_kv "transit" "${left_transit_pct}%  ${C_DIM}($(msg_t '上游转接依赖偏高' 'Elevated upstream transit share'))${C_RESET}"
+        print_kv "transit" "${left_transit_pct}%  ${C_MUTED}($(msg_t '上游转接依赖偏高' 'Elevated upstream transit share'))${C_RESET}"
       else
-        print_kv "transit" "${C_GREEN}${left_transit_pct}%${C_RESET}  ${C_DIM}($(msg_t '上下游互联均衡/具备汇聚能力' 'Balanced peering / transit profile'))${C_RESET}"
+        print_kv "transit" "${C_GREEN}${left_transit_pct}%${C_RESET}  ${C_MUTED}($(msg_t '上下游互联均衡/具备汇聚能力' 'Balanced peering / transit profile'))${C_RESET}"
       fi
     fi
   else
-    print_kv "bgp_nb" "${C_DIM}N/A${C_RESET}"
+    print_kv "bgp_nb" "${C_MUTED}N/A${C_RESET}"
   fi
 
   local exp_line=""
@@ -2368,9 +2381,9 @@ render_family_terminal() {
   fi
   case "$shodan_status" in
     clean)
-      exp_line="${exp_line}$(dot_status green "$(msg_t '零公网端口暴露' 'Zero Port Exposure')")  ${C_DIM}(Shodan: 404)${C_RESET}"
+      exp_line="${exp_line}$(dot_status green "$(msg_t '零公网端口暴露' 'Zero Port Exposure')")  ${C_MUTED}(Shodan: 404)${C_RESET}"
       print_kv "exposure" "$exp_line"
-      print_kv "ports" "${C_DIM}$(msg_t '无公网开放端口记录  |  关联 CVE: 0' 'No open ports indexed  |  CVEs: 0')${C_RESET}"
+      print_kv "ports" "${C_MUTED}$(msg_t '无公网开放端口记录  |  关联 CVE: 0' 'No open ports indexed  |  CVEs: 0')${C_RESET}"
       ;;
     exposed)
       if [ -n "$shodan_risky_ports" ] || [ "${shodan_vuln_cnt:-0}" -gt 0 ]; then
@@ -2380,7 +2393,7 @@ render_family_terminal() {
       fi
       print_kv "exposure" "$exp_line"
       local p_disp="${shodan_ports:-N/A}"
-      [ -n "$shodan_tags" ] && p_disp="${p_disp}  ${C_DIM}[${shodan_tags}]${C_RESET}"
+      [ -n "$shodan_tags" ] && p_disp="${p_disp}  ${C_MUTED}[${shodan_tags}]${C_RESET}"
       print_kv "ports" "$p_disp"
       local cve_line="CPE: ${shodan_cpes:-$(msg_t '无' 'None')}  |  CVE: "
       if [ "${shodan_vuln_cnt:-0}" -gt 0 ]; then
@@ -2401,43 +2414,49 @@ render_family_terminal() {
     "$(msg_t '四、风险因子与威胁情报' '4. Risk Factors & Threat Intelligence')" \
     "$(msg_t '服务器 / 滥用 / 机器人 · Worker KV & Cloudflare Radar' 'Server / Abuse / Bot · Worker KV & CF Radar')"
 
-  # Risk Factors Comparison Table
+  local rf_uncached_state="na"
+  [ -n "$uncached_token" ] && rf_uncached_state="uncached"
+
+  # Risk Factors Comparison Table (always-live sources first)
   print_row_label "src"
   fmt_cell plain_b "ip-api"      6 11; printf ' '
   fmt_cell plain_b "IPQuery"     7 11; printf ' '
-  fmt_cell plain_b "IPregistry" 10 11; printf ' '
   fmt_cell plain_b "Edge/Radar" 10 11; printf ' '
+  fmt_cell plain_b "IPregistry" 10 11; printf ' '
   fmt_cell plain_b "Abuse/GN"    8 11; printf '\n'
 
   # Row 1: Server / Datacenter
   print_row_label "server"
-  local rf_ipapi_srv="na" rf_ipq_srv="na" rf_ipreg_srv="na" rf_edge_srv="na"
+  local rf_ipapi_srv="na" rf_ipq_srv="na" rf_edge_srv="na" rf_ipreg_srv="na"
   [ "$ipapi_hosting" = "true" ] && rf_ipapi_srv="yes"
   [ "$ipapi_hosting" = "false" ] && rf_ipapi_srv="no"
   [ "$ipq_dc" = "true" ] && rf_ipq_srv="yes"
   [ "$ipq_dc" = "false" ] && rf_ipq_srv="no"
+
+  if [ "$w_is_cloud" = "true" ] || [ "$shodan_has_cloud" -eq 1 ]; then
+    rf_edge_srv="yes"
+  elif [ "$ipreg_loaded" -eq 1 ]; then
+    rf_edge_srv="no"
+  fi
+
   if [ -n "$w_conn_type" ]; then
     case "$(printf '%s' "$w_conn_type" | tr '[:upper:]' '[:lower:]')" in
       hosting|datacenter|cloud) rf_ipreg_srv="yes" ;;
       *) rf_ipreg_srv="no" ;;
     esac
   elif [ "$w_unlock_req" = "true" ]; then
-    rf_ipreg_srv="locked"
+    rf_ipreg_srv="$rf_uncached_state"
   fi
-  if [ "$w_status" = "ok" ]; then
-    if [ "$w_is_cloud" = "true" ] || [ "$shodan_has_cloud" -eq 1 ]; then rf_edge_srv="yes"
-    else rf_edge_srv="no"
-    fi
-  fi
+
   print_yn_cell "$rf_ipapi_srv"; printf ' '
   print_yn_cell "$rf_ipq_srv";   printf ' '
-  print_yn_cell "$rf_ipreg_srv"; printf ' '
   print_yn_cell "$rf_edge_srv";  printf ' '
+  print_yn_cell "$rf_ipreg_srv"; printf ' '
   print_yn_cell "na";            printf '\n'
 
   # Row 2: Abuse Record
   print_row_label "abuse"
-  # Col 1: ip-api (no abuse field)
+  # Col 1: ip-api
   print_yn_cell "na"; printf ' '
   # Col 2: IPQuery risk_score
   if printf '%s' "$ipq_score" | grep -Eq '^[0-9]+$'; then
@@ -2455,21 +2474,10 @@ render_family_terminal() {
       fi
     fi
   else
-    fmt_cell plain_dim "-" 1 11
+    fmt_cell plain_muted "-" 1 11
   fi
   printf ' '
-  # Col 3: IPregistry (isAbuser / isAttacker)
-  if [ "$w_status" = "ok" ] && [ "$w_unlock_req" != "true" ]; then
-    if [ "$w_is_abuser" = "true" ] || [ "$w_is_attacker" = "true" ]; then print_yn_cell "yes"
-    else print_yn_cell "no"
-    fi
-  elif [ "$w_unlock_req" = "true" ]; then
-    print_yn_cell "locked"
-  else
-    print_yn_cell "na"
-  fi
-  printf ' '
-  # Col 4: Edge KV Threat Feeds (IPsum / FireHOL / DROP)
+  # Col 3: Edge KV Threat Feeds (always live)
   if [ "$w_status" = "ok" ] && [ "$w_tf_avail" = "true" ]; then
     if [ "$w_tf_firehol" = "true" ] || [ "$w_tf_drop" = "true" ] || { printf '%s' "$w_tf_ipsum" | grep -Eq '^[0-9]+$' && [ "$w_tf_ipsum" -ge 3 ]; }; then
       print_yn_cell "yes"
@@ -2484,7 +2492,18 @@ render_family_terminal() {
     print_yn_cell "na"
   fi
   printf ' '
-  # Col 5: AbuseIPDB (from Worker KV)
+  # Col 4: IPregistry (isAbuser / isAttacker)
+  if [ "$ipreg_loaded" -eq 1 ]; then
+    if [ "$w_is_abuser" = "true" ] || [ "$w_is_attacker" = "true" ]; then print_yn_cell "yes"
+    else print_yn_cell "no"
+    fi
+  elif [ "$w_unlock_req" = "true" ]; then
+    print_yn_cell "$rf_uncached_state"
+  else
+    print_yn_cell "na"
+  fi
+  printf ' '
+  # Col 5: AbuseIPDB
   if printf '%s' "$w_abuse_score" | grep -Eq '^[0-9]+$'; then
     local ab_txt="${w_abuse_score}%"
     if [ "$w_abuse_score" -ge 50 ]; then fmt_cell plain_r "$ab_txt" "${#ab_txt}" 11
@@ -2492,7 +2511,7 @@ render_family_terminal() {
     else fmt_cell plain_g "$ab_txt" "${#ab_txt}" 11
     fi
   elif [ "$w_unlock_req" = "true" ]; then
-    print_yn_cell "locked"
+    print_yn_cell "$rf_uncached_state"
   else
     print_yn_cell "na"
   fi
@@ -2502,8 +2521,7 @@ render_family_terminal() {
   print_row_label "bot"
   print_yn_cell "na"; printf ' '
   print_yn_cell "na"; printf ' '
-  print_yn_cell "na"; printf ' '
-  # Col 4: Cloudflare Radar Automation%
+  # Col 3: Cloudflare Radar Automation% (always live)
   if printf '%s' "$w_auto_pct" | grep -Eq '^[0-9]+(\.[0-9]+)?$'; then
     local auto_int="${w_auto_pct%%.*}"
     local r_txt="${auto_int}%"
@@ -2515,9 +2533,11 @@ render_family_terminal() {
     print_yn_cell "na"
   fi
   printf ' '
+  # Col 4: IPregistry (no bot field)
+  print_yn_cell "na"; printf ' '
   # Col 5: GreyNoise Scanner Noise
   if [ "$w_gn_status" = "unlock-required" ]; then
-    print_yn_cell "locked"
+    print_yn_cell "$rf_uncached_state"
   elif [ "$w_gn_riot" = "true" ]; then
     if [ "$LANG_CODE" = "en" ]; then fmt_cell plain_g "RIOT" 4 11
     else fmt_cell plain_g "良性服务" 8 11
@@ -2541,7 +2561,7 @@ render_family_terminal() {
   fi
   printf '\n\n'
 
-  # Detailed Threat Feed & Radar Lines below the matrix
+  # Detailed Threat Feed & Radar Lines
   if [ "$w_status" = "ok" ]; then
     local tf_line=""
     if [ "$w_tf_avail" = "true" ]; then
@@ -2561,7 +2581,7 @@ render_family_terminal() {
       if [ "$w_tf_drop" = "true" ]; then tf_line="${tf_line}DROP $(dot_status red "$(msg_t '命中' 'Listed')")"
       else tf_line="${tf_line}DROP $(dot_status green "$(msg_t '正常' 'Clean')")"
       fi
-      [ -n "$w_tf_matched" ] && tf_line="${tf_line}  ${C_DIM}(${w_tf_matched})${C_RESET}"
+      [ -n "$w_tf_matched" ] && tf_line="${tf_line}  ${C_MUTED}(${w_tf_matched})${C_RESET}"
     else
       tf_line="$(dot_status gray "$(msg_t '威胁库暂不可用' 'Threat Feeds Unavailable')")"
     fi
@@ -2578,16 +2598,21 @@ render_family_terminal() {
         "Human ${C_GREEN}${w_human_pct:-N/A}%${C_RESET}  |  Automation/Bot ${r_col}${w_auto_pct:-N/A}%${C_RESET}")"
     fi
 
-    local yes_txt="${C_YELLOW}$(msg_t '是' 'Yes')${C_RESET}"
-    local no_txt="${C_GREEN}$(msg_t '否' 'No')${C_RESET}"
-    local s_relay="$no_txt" s_shared="$no_txt" s_abuse="$no_txt"
-    [ "$w_relay_sig" = "true" ] && s_relay="$yes_txt"
-    [ "$w_shared_sig" = "true" ] && s_shared="$yes_txt"
-    if [ "$w_is_abuser" = "true" ] || [ "$w_is_attacker" = "true" ]; then
-      s_abuse="${C_RED}$(msg_t '是' 'Yes')${C_RESET}"
+    # Only assert confirmed No on relay/shared/abuse when IPregistry actually ran (or any flag is true)
+    if [ "$ipreg_loaded" -eq 1 ] || [ "$w_relay_sig" = "true" ] || [ "$w_shared_sig" = "true" ] || [ "$w_is_abuser" = "true" ] || [ "$w_is_attacker" = "true" ]; then
+      local yes_txt="${C_YELLOW}$(msg_t '是' 'Yes')${C_RESET}"
+      local no_txt="${C_GREEN}$(msg_t '否' 'No')${C_RESET}"
+      local s_relay="$no_txt" s_shared="$no_txt" s_abuse="$no_txt"
+      [ "$w_relay_sig" = "true" ] && s_relay="$yes_txt"
+      [ "$w_shared_sig" = "true" ] && s_shared="$yes_txt"
+      if [ "$w_is_abuser" = "true" ] || [ "$w_is_attacker" = "true" ]; then
+        s_abuse="${C_RED}$(msg_t '是' 'Yes')${C_RESET}"
+      fi
+      print_kv "signals" "$(msg_t "商业中继: ${s_relay}  |  共享出口: ${s_shared}  |  滥用/攻击标记: ${s_abuse}" \
+        "Commercial Relay: ${s_relay}  |  Shared Egress: ${s_shared}  |  Abuser/Attacker: ${s_abuse}")"
+    else
+      print_kv "signals" "$(dot_status gray "$(msg_t '未核验（当前 IP 尚未收录至 IPregistry 共享缓存）' 'Not verified yet (IP not yet in IPregistry shared cache)')")"
     fi
-    print_kv "signals" "$(msg_t "商业中继: ${s_relay}  |  共享出口: ${s_shared}  |  滥用/攻击标记: ${s_abuse}" \
-      "Commercial Relay: ${s_relay}  |  Shared Egress: ${s_shared}  |  Abuser/Attacker: ${s_abuse}")"
   elif [ "$w_status" = "rate_limited" ]; then
     print_kv "feeds" "$(dot_status yellow "$(msg_t "Edge Worker 触发限流 (429, ${w_retry_after:-60}s 后重试)，已降级为本机直连" "Edge Worker rate-limited (429, retry after ${w_retry_after:-60}s); using local data")")"
   elif [ "$w_status" = "skipped" ]; then
@@ -2620,7 +2645,7 @@ render_family_terminal() {
     print_kv "smtp_out" "$(dot_status gray "$(msg_t '已跳过 (--no-smtp)' 'Skipped (--no-smtp)')")"
   fi
 
-  print_kv "resolver" "${LOCAL_RESOLVER}  ${C_DIM}(${DNS_CLIENT} · Spamhaus Canary: ${rbl_canary})${C_RESET}"
+  print_kv "resolver" "${LOCAL_RESOLVER}  ${C_MUTED}(${DNS_CLIENT} · Spamhaus Canary: ${rbl_canary})${C_RESET}"
 
   local rbl_row=""
   rbl_row="$(render_rbl_inline "Spamhaus ZEN" "$zen_status" "$zen_detail")  |  "
@@ -2630,10 +2655,10 @@ render_family_terminal() {
   print_kv "rbl_zones" "$rbl_row"
 
   print_kv "rbl_stats" "$(msg_t \
-    "有效校验 ${C_BOLD}${rbl_checked}${C_RESET}  |  正常 ${C_GREEN}${rbl_clean}${C_RESET}  |  策略段(PBL) ${C_CYAN}${rbl_policy}${C_RESET}  |  高危命中 ${C_RED}${rbl_listed}${C_RESET}  |  受限 ${C_GRAY}${rbl_refused}${C_RESET}" \
-    "Verified ${C_BOLD}${rbl_checked}${C_RESET}  |  Clean ${C_GREEN}${rbl_clean}${C_RESET}  |  Policy(PBL) ${C_CYAN}${rbl_policy}${C_RESET}  |  Listed ${C_RED}${rbl_listed}${C_RESET}  |  Refused ${C_GRAY}${rbl_refused}${C_RESET}")"
+    "有效校验 ${C_BOLD}${rbl_checked}${C_RESET}  |  正常 ${C_GREEN}${rbl_clean}${C_RESET}  |  策略段(PBL) ${C_CYAN}${rbl_policy}${C_RESET}  |  高危命中 ${C_RED}${rbl_listed}${C_RESET}  |  受限 ${C_MUTED}${rbl_refused}${C_RESET}" \
+    "Verified ${C_BOLD}${rbl_checked}${C_RESET}  |  Clean ${C_GREEN}${rbl_clean}${C_RESET}  |  Policy(PBL) ${C_CYAN}${rbl_policy}${C_RESET}  |  Listed ${C_RED}${rbl_listed}${C_RESET}  |  Refused ${C_MUTED}${rbl_refused}${C_RESET}")"
 
-  # ==================== SECTION 6: VIPI SCORE & OBJECTIVE FINDINGS ====================
+  # ==================== SECTION 6: VIPI SCORE, FINDINGS & CLEAN SOURCE MATRIX ====================
   print_section \
     "$(msg_t '六、综合基础设施评分 (VIPI) 与客观建议' '6. Composite Infrastructure Score (VIPI) & Findings')" \
     "$([ "$score_source" = "worker-vipi" ] && printf 'Edge VIPI · %s' "${w_tier:-free}" || msg_t '本机直连基准评估' 'Local Baseline')"
@@ -2720,10 +2745,17 @@ render_family_terminal() {
     printed_finding=1
   fi
 
-  if [ "$w_status" = "ok" ] && [ "$w_unlock_req" = "true" ] && [ "$w_turnstile" = "true" ]; then
-    printf '    %s %s\n' "$(dot_status cyan "[$(msg_t '缓存' 'CACHE')]")" \
-      "$(msg_t '深度共享缓存（AbuseIPDB / GreyNoise / IPregistry）暂未收录，可加 --unlock 完成浏览器校验解锁。' \
-        'Deep shared cache (AbuseIPDB / GreyNoise / IPregistry) not populated yet; run with --unlock to verify.')"
+  # Clear human-readable explanation whenever deep shared cache isn't populated
+  if [ "$w_status" = "ok" ] && [ "$w_unlock_req" = "true" ]; then
+    if [ "$w_turnstile" = "true" ] && [ -n "$w_unlock_url" ]; then
+      printf '    %s %s\n' "$(dot_status cyan "[$(msg_t '缓存' 'CACHE')]")" \
+        "$(msg_t 'IPregistry / AbuseIPDB / GreyNoise 暂未写入 Edge 共享缓存，可加 --unlock 经网页验证补全。' \
+          'IPregistry / AbuseIPDB / GreyNoise not yet in Edge shared cache; run with --unlock to verify via browser.')"
+    else
+      printf '    %s %s\n' "$(dot_status gray "[$(msg_t '缓存' 'CACHE')]")" \
+        "$(msg_t 'Edge 共享缓存暂未收录该 IP 的 IPregistry / AbuseIPDB / GreyNoise 数据（可配置 VPS_CRAFT_TOKEN 或网页查询写入）。' \
+          'Edge shared cache does not yet hold IPregistry / AbuseIPDB / GreyNoise data for this IP (supply VPS_CRAFT_TOKEN or query via web).')"
+    fi
     printed_finding=1
   fi
 
@@ -2732,38 +2764,65 @@ render_family_terminal() {
       "$(msg_t '各项网络基础设施、路由拓扑与邮件信誉指标整体良好。' 'All checked network, BGP, exposure, and RBL indicators look healthy.')"
   fi
 
-  printf '\n'
-  print_kv "matrix" "${C_DIM}[$(msg_t '本机' 'Local')]${C_RESET} ipwho.is, ip-api, IPQuery, PeeringDB, Cymru, RIPEstat, RDAP, Shodan, DNSBL"
+  # ==================== CLEAN GROUPED PROVIDER STATUS MATRIX ====================
+  printf '\n  %s%s%s\n' "$C_CYAN" "$(msg_t '数据源状态矩阵:' 'Provider Status Matrix:')" "$C_RESET"
+
+  local local_items=""
+  local_items="$(printf '%s\n' "ipwho.is" "ip-api" "IPQuery" "PeeringDB" "Team Cymru" "RIPEstat" "RDAP" "Shodan InternetDB" "DNSBL(${DNS_CLIENT})")"
+  [ "$OPT_NO_SMTP" -eq 0 ] && local_items="${local_items}"$'\n'"SMTP/25"
+
+  if [ "$LANG_CODE" = "en" ]; then
+    print_matrix_group "$C_GREEN"  "Local (Direct) " "   " "$local_items"
+  else
+    print_matrix_group "$C_GREEN"  "本机直连 (已采集)" " " "$local_items"
+  fi
+
   if [ "$w_status" = "ok" ]; then
-    local pm_len=0 pm_i=0 pm_str="" pm_name="" pm_st="" pm_cached=""
+    local pm_len=0 pm_i=0 pm_name="" pm_st="" pm_cached=""
+    local edge_ok_nl="" edge_uncached_nl="" edge_err_nl=""
     pm_len="$(json_array_len "${work}/worker.json" "data.providerMatrix")"
     while [ "$pm_i" -lt "${pm_len:-0}" ]; do
       pm_name="$(json_get "${work}/worker.json" "data.providerMatrix.${pm_i}.name")"
       pm_st="$(json_get "${work}/worker.json" "data.providerMatrix.${pm_i}.status")"
       pm_cached="$(json_get "${work}/worker.json" "data.providerMatrix.${pm_i}.cached")"
       if [ -n "$pm_name" ]; then
-        local c_mark="" st_col="$C_GRAY"
-        [ "$pm_cached" = "true" ] && c_mark=",cached"
         case "$pm_st" in
-          ok)              st_col="$C_GREEN" ;;
-          unlock-required) st_col="$C_YELLOW" ;;
-          error)           st_col="$C_RED" ;;
+          ok)
+            local disp_n="$pm_name"
+            [ "$pm_cached" = "true" ] && disp_n="${pm_name} (cached)"
+            edge_ok_nl="${edge_ok_nl:+${edge_ok_nl}$'\n'}${disp_n}"
+            ;;
+          unlock-required)
+            edge_uncached_nl="${edge_uncached_nl:+${edge_uncached_nl}$'\n'}${pm_name}"
+            ;;
+          error)
+            edge_err_nl="${edge_err_nl:+${edge_err_nl}$'\n'}${pm_name}"
+            ;;
+          # Intentionally filter out internal client-offloaded / unconfigured / pro-locked noise
         esac
-        pm_str="${pm_str:+${pm_str} · }${pm_name}(${st_col}${pm_st}${c_mark}${C_RESET})"
       fi
       pm_i=$((pm_i + 1))
     done
-    [ -n "$pm_str" ] && printf '                        %s[Edge]%s  %s\n' "$C_DIM" "$C_RESET" "$pm_str"
+
+    if [ "$LANG_CODE" = "en" ]; then
+      [ -n "$edge_ok_nl" ]       && print_matrix_group "$C_GREEN"  "Edge KV (Hit)  " "   " "$edge_ok_nl"
+      [ -n "$edge_uncached_nl" ] && print_matrix_group "$C_YELLOW" "Edge (Uncached)" "   " "$edge_uncached_nl"
+      [ -n "$edge_err_nl" ]      && print_matrix_group "$C_RED"    "Edge (Error)   " "   " "$edge_err_nl"
+    else
+      [ -n "$edge_ok_nl" ]       && print_matrix_group "$C_GREEN"  "Edge 命中 (已返回)" "" "$edge_ok_nl"
+      [ -n "$edge_uncached_nl" ] && print_matrix_group "$C_YELLOW" "Edge 未缓存 (按需)" "" "$edge_uncached_nl"
+      [ -n "$edge_err_nl" ]      && print_matrix_group "$C_RED"    "Edge 异常 (失败)  " "" "$edge_err_nl"
+    fi
   fi
 
-  printf '  %s──────────────────────────────────────────────────────────────────────────%s\n' "$C_GRAY" "$C_RESET"
-  printf '  %s%s%s\n' "$C_DIM" \
+  printf '  %s──────────────────────────────────────────────────────────────────────────%s\n' "$C_LINE" "$C_RESET"
+  printf '  %s%s%s\n' "$C_MUTED" \
     "$(msg_t '数据致谢: Shodan InternetDB, RIPEstat, Team Cymru, PeeringDB, RDAP, IPQuery, ip-api,' \
       'Data Credits: Shodan InternetDB, RIPEstat, Team Cymru, PeeringDB, RDAP, IPQuery, ip-api,')" "$C_RESET"
-  printf '  %s%s%s\n' "$C_DIM" \
+  printf '  %s%s%s\n' "$C_MUTED" \
     "$(msg_t '          IPsum, FireHOL, Spamhaus DROP/ZEN, Barracuda, SpamCop, PSBL, AbuseIPDB, GreyNoise, CF Radar' \
       '              IPsum, FireHOL, Spamhaus DROP/ZEN, Barracuda, SpamCop, PSBL, AbuseIPDB, GreyNoise, CF Radar')" "$C_RESET"
-  printf '  %s%s%s\n' "$C_DIM" \
+  printf '  %s%s%s\n' "$C_MUTED" \
     "$(msg_t '合规声明: 仅用于服务器运维、主机托管、邮件送达(SMTP/RBL)与网络基础设施质量诊断。' \
       'Disclaimer: For server ops, hosting, SMTP/RBL deliverability, and infrastructure diagnostics only.')" "$C_RESET"
   printf '\n'
@@ -2821,10 +2880,10 @@ emit_family_json() {
   printf '    "netname": %s\n' "$(json_str_or_null "$reg_netname")"
   printf '  },\n'
   printf '  "ipTypeMatrix": {\n'
-  printf '    "ipregistry": { "usageType": %s, "companyType": %s },\n' "$(json_str_or_null "$t_ipreg_use")" "$(json_str_or_null "$t_ipreg_co")"
-  printf '    "peeringdb": { "usageType": %s, "companyType": %s },\n' "$(json_str_or_null "$t_pdb_use")" "$(json_str_or_null "$t_pdb_co")"
   printf '    "ipApi": { "usageType": %s, "countryCode": %s },\n' "$(json_str_or_null "$t_ipapi_use")" "$(json_str_or_null "$ipapi_cc")"
   printf '    "ipQuery": { "usageType": %s, "countryCode": %s, "riskScore": %s },\n' "$(json_str_or_null "$t_ipq_use")" "$(json_str_or_null "$ipq_cc")" "$(json_num_or_null "$ipq_score")"
+  printf '    "peeringdb": { "usageType": %s, "companyType": %s },\n' "$(json_str_or_null "$t_pdb_use")" "$(json_str_or_null "$t_pdb_co")"
+  printf '    "ipregistry": { "usageType": %s, "companyType": %s },\n' "$(json_str_or_null "$t_ipreg_use")" "$(json_str_or_null "$t_ipreg_co")"
   printf '    "edgeKv": { "usageType": %s, "companyType": %s }\n' "$(json_str_or_null "$t_edge_use")" "$(json_str_or_null "$t_edge_co")"
   printf '  },\n'
   printf '  "dns": { "ptr": %s, "fcrdns": %s },\n' "$(json_str_or_null "$ptr_disp")" "$(json_str_or_null "$fcrdns_status")"
@@ -3045,6 +3104,8 @@ main() {
     elif [ "$MODE_V6" -eq 0 ]; then
       log_err "$(msg_t '无法探测到可用的公网 IPv4 出口。' 'Unable to detect a public IPv4 egress address.')"
       exit 1
+    else
+      log_status "$(msg_t '未检测到可用的公网 IPv4 出口，已跳过 IPv4 诊断。' 'No reachable public IPv4 egress detected; skipping IPv4 diagnostics.')"
     fi
   fi
 
@@ -3054,6 +3115,8 @@ main() {
     elif [ "$MODE_V4" -eq 0 ]; then
       log_err "$(msg_t '无法探测到可用的公网 IPv6 出口。' 'Unable to detect a public IPv6 egress address.')"
       exit 1
+    else
+      log_status "$(msg_t '未检测到可用的公网 IPv6 出口，已跳过 IPv6 诊断。' 'No reachable public IPv6 egress detected; skipping IPv6 diagnostics.')"
     fi
   fi
 
